@@ -7,7 +7,7 @@ type Opts = { col: (h: string) => string; std: number[]; onPick: (html: string) 
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 
 export class Viewer {
-  ren: THREE.WebGLRenderer; scene = new THREE.Scene(); cam: THREE.PerspectiveCamera; ctl: OrbitControls;
+  ren: THREE.WebGLRenderer; scene = new THREE.Scene(); cam: THREE.OrthographicCamera; F = 300; curView = "iso"; showFree = false; ctl: OrbitControls;
   grp = new THREE.Group(); boxG = new THREE.BoxGeometry(1, 1, 1); edgeG: THREE.EdgesGeometry; lineM: THREE.LineBasicMaterial;
   mats = new Map<string, THREE.Material>(); hl: THREE.LineSegments; raf = 0; vis = true; t0 = 0; animating = false;
   explodeGap = 0; showHull = true; showStd = true; U: any = null; o!: Opts; reduce: boolean; dpr: number; dprMove: number; slowT: any = 0;
@@ -19,7 +19,8 @@ export class Viewer {
     this.dpr = Math.min(devicePixelRatio || 1, low ? 1.5 : 2); this.dprMove = Math.min(this.dpr, low ? 0.85 : 1.15);
     this.ren = new THREE.WebGLRenderer({ canvas: cvs, antialias: !low, alpha: true, powerPreference: "high-performance" });
     this.ren.setPixelRatio(this.dpr);
-    this.cam = new THREE.PerspectiveCamera(34, 1, 5, 6000);
+    // Orthographic: true proportions in every view (no perspective shrink), like the 2D drawings.
+    this.cam = new THREE.OrthographicCamera(-this.F, this.F, this.F, -this.F, -6000, 8000);
     this.cam.position.set(-470, 400, 420);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x9a978e, 1.6));
     const d1 = new THREE.DirectionalLight(0xffffff, 1.5); d1.position.set(260, 520, 340); this.scene.add(d1);
@@ -30,8 +31,8 @@ export class Viewer {
     this.hl.renderOrder = 9; this.hl.visible = false; this.scene.add(this.hl);
     this.scene.add(this.grp);
     this.ctl = new OrbitControls(this.cam, cvs);
-    this.ctl.enableDamping = !this.reduce; this.ctl.dampingFactor = 0.09; this.ctl.minDistance = 200; this.ctl.maxDistance = 2200;
-    this.ctl.maxPolarAngle = Math.PI * 0.495; this.ctl.target.set(0, 90, 0); this.ctl.update();
+    this.ctl.enableDamping = !this.reduce; this.ctl.dampingFactor = 0.09; this.ctl.minZoom = 0.35; this.ctl.maxZoom = 8; this.ctl.zoomSpeed = 1.2;
+    this.ctl.maxPolarAngle = Math.PI / 2; this.ctl.target.set(0, 90, 0); this.ctl.update();
     this.ctl.addEventListener("change", () => this.req());
     this.ctl.addEventListener("start", () => this.speed(true));
     this.ctl.addEventListener("end", () => this.speed(false));
@@ -48,7 +49,8 @@ export class Viewer {
     if (on) { if (this.ren.getPixelRatio() !== this.dprMove) { this.ren.setPixelRatio(this.dprMove); this.size(); } }
     else this.slowT = setTimeout(() => { this.ren.setPixelRatio(this.dpr); this.size(); }, 220);
   }
-  size() { const w = this.cvs.clientWidth, h = this.cvs.clientHeight; if (!w || !h) return; this.ren.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.req(); }
+  size() { const w = this.cvs.clientWidth, h = this.cvs.clientHeight; if (!w || !h) return; this.ren.setSize(w, h, false); const a = w / h; this.cam.left = -this.F * a; this.cam.right = this.F * a; this.cam.top = this.F; this.cam.bottom = -this.F; this.cam.updateProjectionMatrix(); this.req(); }
+  get aspect() { const w = this.cvs.clientWidth, h = this.cvs.clientHeight; return w && h ? w / h : 1.6; }
   req() { if (!this.raf) this.raf = requestAnimationFrame(this.frame); }
   frame = (now: number) => {
     this.raf = 0; if (!this.vis || document.hidden) return;
@@ -60,7 +62,7 @@ export class Viewer {
     }
     if (this.camAnim) {
       const a = this.camAnim; const k = this.reduce ? 1 : Math.min(1, (now - a.t0) / 650); const e = ease(k);
-      this.cam.position.lerpVectors(a.p0, a.p1, e); this.ctl.target.lerpVectors(a.q0, a.q1, e);
+      this.cam.position.lerpVectors(a.p0, a.p1, e); this.ctl.target.lerpVectors(a.q0, a.q1, e); this.cam.zoom = a.z0 + (a.z1 - a.z0) * e; this.cam.updateProjectionMatrix();
       if (k >= 1) this.camAnim = null; else more = true;
     }
     if (this.ctl.update()) more = true;
@@ -74,7 +76,7 @@ export class Viewer {
   }
   clear() {
     this.hl.visible = false;
-    this.grp.traverse((m: any) => { if (m.userData.own) { m.geometry?.dispose(); m.material?.dispose?.(); } });
+    this.grp.traverse((m: any) => { if (m.userData.own) { m.geometry?.dispose(); m.material?.dispose?.(); } if (m.userData.lab) { m.material.map?.dispose(); m.material.dispose(); } });
     this.scene.remove(this.grp); this.grp = new THREE.Group(); this.scene.add(this.grp);
   }
   addBox(cx: number, cy: number, cz: number, w: number, h: number, d: number, color: string, lv: number, delay: number, info: string, op = 1) {
@@ -134,28 +136,64 @@ export class Viewer {
           e.scale.set(w - 2, sH - 1, d - 2); e.position.set(cx, y + sH / 2, cz); e.computeLineDistances(); this.grp.add(e); y += sH; lv++;
         }
       }
+      // free space left above whatever is on this position (footprint × height to the contour)
+      const used = (p.stack.length ? p.stack.reduce((t: number, q: any) => t + q.H, sk0) : 0) + (p.cartH || 0);
+      const fh = Math.round((p.hmax - used) * 10) / 10;
+      if (fh >= 10) {
+        const fy = used + fh / 2, lvF = p.stack.length + p.cart.length, cbm = (a * b * fh) / 1e6;
+        const info = `<b>Khoảng trống vị trí ${p.j + 1}-${p.i + 1}</b><br>${f1(a)}×${f1(b)}×${f1(fh)} cm · ${f2(cbm)} CBM`;
+        const m = new THREE.Mesh(this.boxG, this.freeMat()); m.scale.set(a - 3, fh - 1.5, b - 3); m.position.set(cx, fy, cz);
+        m.userData = { free: 1, lv: lvF, ty: fy, delay: dl() + 0.25, info }; m.renderOrder = 2; this.grp.add(m);
+        const e = new THREE.LineSegments(this.edgeG, this.freeLine()); e.scale.copy(m.scale); e.position.copy(m.position); e.computeLineDistances();
+        e.userData = { free: 1, lv: lvF, ty: fy, delay: dl() + 0.25 }; this.grp.add(e);
+        const t = this.label(`${f1(a)}×${f1(b)}×${f1(fh)}`); t.position.set(cx, fy, cz); t.userData = { free: 1, lab: 1, lv: lvF, ty: fy, delay: dl() + 0.25 }; this.grp.add(t);
+      }
     });
     this.applyToggles();
     this.t0 = performance.now(); this.animating = true;
     if (!this.reduce && animate) this.grp.children.forEach((m) => { if (m.userData.ty !== undefined) m.position.y = m.userData.ty + 70; });
     const first = !this.shown; this.shown = true;
-    this.size(); if (first) { this.view("iso"); this.camAnim.t0 -= 1e4; } else this.ctl.target.y = U.T.top * 0.38;
+    this.size(); this.view(first ? "iso" : this.curView, first);
     this.req();
   }
-  applyToggles() { this.grp.children.forEach((m) => { if (m.userData.hull) m.visible = this.showHull; if (m.userData.std) m.visible = this.showStd; }); this.req(); }
+  applyToggles() { this.grp.children.forEach((m) => { if (m.userData.hull) m.visible = this.showHull; if (m.userData.std) m.visible = this.showStd; if (m.userData.free) m.visible = this.showFree; }); this.req(); }
+  fm: THREE.Material | null = null; fl: THREE.Material | null = null; fdk: boolean | null = null;
+  freeKeep() { if (this.fdk !== this.dark) { this.fm?.dispose(); this.fl?.dispose(); this.fm = this.fl = null; this.fdk = this.dark; } }
+  freeMat() { this.freeKeep(); return (this.fm ||= new THREE.MeshBasicMaterial({ color: this.dark ? 0x6cc597 : 0x2e7a55, transparent: true, opacity: this.dark ? 0.1 : 0.08, depthWrite: false })); }
+  freeLine() { this.freeKeep(); return (this.fl ||= new THREE.LineDashedMaterial({ color: this.dark ? 0x6cc597 : 0x2e7a55, dashSize: 5, gapSize: 3, transparent: true, opacity: 0.9 })); }
+  label(txt: string) {
+    const fs = 30, pad = 14, c = document.createElement("canvas"), g = c.getContext("2d")!;
+    const font = `600 ${fs}px "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif`; g.font = font;
+    const w = Math.ceil(g.measureText(txt).width) + pad * 2, h = fs + 18; c.width = w; c.height = h;
+    g.font = font; g.fillStyle = this.dark ? "rgba(32,32,32,.92)" : "rgba(255,255,255,.94)";
+    const r = h / 2; g.beginPath(); g.moveTo(r, 0); g.lineTo(w - r, 0); g.arc(w - r, r, r, -Math.PI / 2, Math.PI / 2); g.lineTo(r, h); g.arc(r, r, r, Math.PI / 2, Math.PI * 1.5); g.fill();
+    g.fillStyle = this.dark ? "#6cc597" : "#2e7a55"; g.textBaseline = "middle"; g.textAlign = "center"; g.fillText(txt, w / 2, h / 2 + 1);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    const k = 0.42; sp.scale.set(w * k, h * k, 1); sp.renderOrder = 10; return sp;
+  }
   setExplode(g: number) { this.explodeGap = g; this.hl.visible = false; this.grp.children.forEach((m) => { const u = m.userData; if (u.ty !== undefined) m.position.y = u.ty + u.lv * g; }); this.req(); }
-  view(k: string) {
-    const top = this.U ? this.U.T.top : 244, z = Math.max(1, top / 244) * Math.max(1, 1.2 / (this.cam.aspect || 1.6));
-    const t: any = { iso: [-0.75, 1.05, 780 * z], top: [0, 0.02, 760], front: [0, 1.42, 820 * z], side: [Math.PI / 2, 1.42, 720 * z] }[k];
-    const [th, ph, d] = t; const q1 = new THREE.Vector3(0, top * 0.38, 0);
-    const p1 = new THREE.Vector3(d * Math.sin(ph) * Math.sin(th), d * Math.cos(ph), d * Math.sin(ph) * Math.cos(th)).add(q1);
-    this.camAnim = { t0: performance.now(), p0: this.cam.position.clone(), p1, q0: this.ctl.target.clone(), q1 }; this.req();
+  view(k: string, instant = false) {
+    this.curView = k;
+    const top = this.U ? this.U.T.top : 244, Y = this.U ? this.U.Y : 244;
+    const t: any = { iso: [-0.75, 1.05], top: [0, 0.001], front: [0, Math.PI / 2], side: [Math.PI / 2, Math.PI / 2] }[k];
+    const [th, ph] = t, d = 1200; const q1 = new THREE.Vector3(0, top / 2, 0);
+    const dir = new THREE.Vector3(Math.sin(ph) * Math.sin(th), Math.cos(ph), Math.sin(ph) * Math.cos(th));
+    const p1 = dir.clone().multiplyScalar(d).add(q1);
+    // fit: project the contour's bounding box on the view plane
+    const o = new THREE.Object3D(); o.position.copy(p1); o.up.set(0, 1, 0); o.lookAt(q1); o.updateMatrixWorld();
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(o.quaternion), up = new THREE.Vector3(0, 1, 0).applyQuaternion(o.quaternion);
+    let ex = 0, ey = 0;
+    for (const x of [-X / 2, X / 2]) for (const y of [0, top]) for (const z of [-Y / 2, Y / 2]) { const v = new THREE.Vector3(x, y, z).sub(q1); ex = Math.max(ex, Math.abs(v.dot(right))); ey = Math.max(ey, Math.abs(v.dot(up))); }
+    const z1 = Math.min((this.F * this.aspect) / (ex * 1.16), this.F / (ey * 1.2));
+    this.camAnim = { t0: instant ? -1e9 : performance.now(), p0: this.cam.position.clone(), p1, q0: this.ctl.target.clone(), q1, z0: this.cam.zoom, z1 }; this.req();
   }
   pick(e: PointerEvent) {
     const r = this.cvs.getBoundingClientRect();
     const v = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     const rc = new THREE.Raycaster(); rc.setFromCamera(v, this.cam);
-    const hit = rc.intersectObjects(this.grp.children.filter((m: any) => (m.isMesh || m.isInstancedMesh) && m.userData.info && m.visible), false)[0];
+    const hits = rc.intersectObjects(this.grp.children.filter((m: any) => (m.isMesh || m.isInstancedMesh) && m.userData.info && m.visible), false);
+    const hit = hits.find((h) => !h.object.userData.free) || hits[0];
     this.o?.onPick(hit ? hit.object.userData.info : "");
     if (hit) {
       const m4 = new THREE.Matrix4();

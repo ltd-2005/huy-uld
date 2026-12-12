@@ -189,14 +189,16 @@ function plan(input){
  const {pal,ctn,bad}=prepare(input);
  // slot from dominant footprint
  const fc=new Map();for(const p of pal){const k=Math.max(p.L,p.W)+'x'+Math.min(p.L,p.W);fc.set(k,(fc.get(k)||0)+1)}
- let slot=[120,100];
- if(fc.size){const cands=[[120,100],...[...fc.keys()].map(k=>k.split('x').map(Number))];let bestS=null;
+ let slot=[120,100];let slots=[slot];
+ if(fc.size){const cands=[[120,100],...[...fc.keys()].map(k=>k.split('x').map(Number))];const rk=[];
   const base=input.ulds.find(u=>+u.qty>0);const bt=base?base.type:'Q6';
   for(const c of cands){const U=mkULD({id:-1,type:bt,max:1e9},c,opt.clr);const ex=X-U.nx*U.sx,ey=U.Y-U.ny*U.sy;
    const need=(a,b)=>{let n=1;while(n<=U.nx&&n*U.sx+ex<a)n++;let m=1;while(m<=U.ny&&m*U.sy+ey<b)m++;return (n>U.nx||m>U.ny)?99:n*m};
    let cells=0;for(const p of pal)cells+=Math.min(need(p.L,p.W),need(p.W,p.L));
-   const sc=cells/(U.nx*U.ny);if(!bestS||sc<bestS.sc-1e-9)bestS={sc,c}}
-  slot=bestS.c}
+   const sc=cells/(U.nx*U.ny);rk.push({sc,c})}
+  rk.sort((a,b)=>a.sc-b.sc);slot=rk[0].c;slots=[slot];
+  // ô thứ hai: thử thêm lưới theo đúng đế pallet phổ biến nhất (phần dư ngang của dãy chỉ dùng được một lần)
+  for(const o of rk.slice(1))if(!slots.some(t=>t[0]===o.c[0]&&t[1]===o.c[1])){slots.push(o.c);break}}
  const defs=[];let n=0;for(const u of input.ulds){const q=Math.max(0,Math.round(+u.qty||0));for(let k=0;k<q;k++)defs.push({id:n++,type:u.type,max:+u.max||CT[u.type].kg,lbl:CT[u.type].name+' '+(k+1)})}
  const cvol={};const vt={};for(const d of defs){vt[d.type]=vt[d.type]??contourVol(CT[d.type],opt.clr);cvol[d.id]=vt[d.type]}
  const isW2=t=>t==='W2'||t==='W2S';const hasW2=defs.some(d=>isW2(d.type));
@@ -209,14 +211,62 @@ function plan(input){
  const uOrders=[defs,[...defs].sort((a,b)=>CT[b.type].top-CT[a.type].top),[...defs].sort((a,b)=>CT[a.type].top-CT[b.type].top)];
  let best=null,it=0;const budget=opt.budget||1200;
  while(true){
-  const go=it<gOrders.length*uOrders.length?gOrders[it%gOrders.length]:shuffle(groups,R);
-  const uo=it<gOrders.length*uOrders.length?uOrders[Math.floor(it/gOrders.length)]:(R()<.5?uOrders[Math.floor(R()*3)]:shuffle(defs,R));
-  const res=runOnce(uo,go,cgs,opt,slot,cvol);it++;
+  const S=slots.length,si=it%S,k=Math.floor(it/S);
+  const go=k<gOrders.length*uOrders.length?gOrders[k%gOrders.length]:shuffle(groups,R);
+  const uo=k<gOrders.length*uOrders.length?uOrders[Math.floor(k/gOrders.length)]:(R()<.5?uOrders[Math.floor(R()*3)]:shuffle(defs,R));
+  const res=runOnce(uo,go,cgs,opt,slots[si],cvol);res.slot=slots[si];it++;
   if(!best||res.score<best.score)best=res;
-  if(Date.now()-t0>budget||(!groups.length&&it>2)||(groups.length<=1&&it>=6))break}
+  if(Date.now()-t0>budget||(!groups.length&&it>2*slots.length)||(groups.length<=1&&it>=6*slots.length))break}
  best.Us.sort((a,b)=>a.id-b.id);
- best.defs=defs;best.slot=slot;best.bad=bad;best.iters=it;best.ms=Date.now()-t0;best.cvol=cvol;best.palTotal=pal.length;best.ctnTotal=ctn.reduce((s,c)=>s+(c.fluid?1:c.n),0);best.fluidN=ctn.filter(c=>c.fluid).length;
+ best.defs=defs;best.slot=best.slot||slot;best.bad=bad;best.iters=it;best.ms=Date.now()-t0;best.cvol=cvol;best.palTotal=pal.length;best.ctnTotal=ctn.reduce((s,c)=>s+(c.fluid?1:c.n),0);best.fluidN=ctn.filter(c=>c.fluid).length;
+ try{best.why=diagnose(best,defs,opt)}catch(e){best.why=[]}
  return best}
+
+// ---- vì sao chưa xếp được: thiếu tải hay thiếu chỗ ----
+function diagnose(best,defs,opt){
+ const Us=best.Us,out=[];const cnt={},NM=new Map();for(const U of Us){cnt[U.type]=(cnt[U.type]||0)+1;NM.set(U,CT[U.type].name+' '+cnt[U.type])}const nm=U=>NM.get(U)||CT[U.type].name;const kgf=v=>Math.round(v).toLocaleString('vi-VN');
+ const room=U=>Math.max(0,U.max-U.kg);
+ const maxTop=Math.max(0,...defs.map(d=>CT[d.type].top))-(opt.clr||0);
+ const maxKg=Math.max(0,...Us.map(U=>U.max));
+ const freeTop=need=>{let b=null;for(const U of Us)for(const q of U.pos){if(q.cart.length)continue;let f;
+   if(q.stack.length){const t=q.stack[q.stack.length-1];if(t.ns)continue;f=q.hmax-stackH(q)}else f=q.hmax;
+   if(!b||f>b.f)b={f:Math.round(f*10)/10,U,q}}return b};
+ const roomList=()=>{const a=[...Us].sort((x,y)=>room(y)-room(x));return a.slice(0,4).map(U=>nm(U)+' còn '+kgf(room(U))+' kg').join(', ')+(a.length>4?` và ${a.length-4} mâm khác`:'')};
+ // pallet
+ const gm=new Map();for(const p of best.unP){const k=p.hb+'|'+p.L+'|'+p.W+'|'+p.H+'|'+(p.sk||0);if(!gm.has(k))gm.set(k,[]);gm.get(k).push(p)}
+ for(const [,ps] of gm){const p=ps[0],n=ps.length,need=p.H+(p.sk||0),R=[];
+  const title=`Chưa xếp được ${n} pallet ${p.hb} ${p.L}×${p.W}×${p.H}`+(p.kg?` (${kgf(p.kg)} kg/kiện)`:'');
+  const bigBase=!((p.L<=X&&p.W<=244)||(p.W<=X&&p.L<=244));
+  if(bigBase)R.push({k:'space',t:`Quá khổ: đế ${p.L}×${p.W} lớn hơn mặt mâm 318×244.`});
+  if(need>maxTop+1e-6)R.push({k:'space',t:`Quá cao: kiện cần ${r1(need)} cm${p.sk?` (gồm giá ${p.sk})`:''}, trong khi chỗ cao nhất của các mâm đã chọn chỉ ${r1(maxTop)} cm.`});
+  if(p.kg>maxKg+1e-6)R.push({k:'kg',t:`Quá nặng: 1 kiện ${kgf(p.kg)} kg, vượt tải tối đa của mâm (${kgf(maxKg)} kg).`});
+  if(!R.length){
+   const C=Us.map(U=>({...cloneU(U),max:1e12}));CAPOFF=true;let un;try{un=packInto(C,ps,false,false).length}finally{CAPOFF=false}
+   const spaceN=n-un;const kgN=p.kg>0?Us.reduce((s,U)=>s+Math.floor(room(U)/p.kg+1e-9),0):n;
+   if(kgN<n)R.push({k:'kg',t:`Thiếu tải: ${n} kiện còn lại nặng ${kgf(n*p.kg)} kg, nhưng tải dư chỉ có ${roomList()} (đủ cho ${Math.min(kgN,n)} kiện).`});
+   if(spaceN<n){const f=freeTop(need);
+    let why=' Không còn ô trống nào.';
+    if(f&&f.f+1e-6<need)why=` Chỗ trống cao nhất chỉ còn ${f.f} cm (${nm(f.U)} vị trí ${f.q.j+1}-${f.q.i+1}), kiện cần ${r1(need)} cm${p.sk?` gồm giá ${p.sk}`:''}.`;
+    else if(f){const e=Us.flatMap(U=>U.pos.filter(q=>!q.stack.length&&!q.cart.length&&q.hmax+1e-6>=need).map(q=>[U,q]));
+     if(e.length){const [U,q]=e[0],w=Math.round(q.x1-q.x0),d=Math.round(q.y1-q.y0);
+      why=` Còn ${e.length} ô trống đủ cao nhưng mỗi ô chỉ ${w}×${d} cm (${nm(U)}), không đủ cho đế ${p.L}×${p.W}: phần dư ngang/dọc của mâm đã bị kiện khác dùng.`}
+     else why=` Chỉ còn chỗ trên đầu các chồng (cao nhất ${f.f} cm) nhưng mặt trên không đỡ được đế ${p.L}×${p.W} hoặc kiện bên dưới không cho chồng.`}
+    R.push({k:'space',t:`Thiếu chỗ: dù không tính tải, chỉ còn chỗ cho ${spaceN}/${n} kiện.`+why})}
+   if(!R.length)R.push({k:'mix',t:`Còn chỗ và còn tải nhưng không cùng một mâm: mâm còn chỗ thì không đủ tải, mâm còn tải thì hết chỗ (${roomList()}).`})}
+  out.push({kind:'pal',hb:p.hb,n,title,R})}
+ // carton
+ const eff=opt.eff/100;
+ for(const g of best.unC){const n=g.n,R=[];
+  const amt=g.fluid?r1(n*g.v*100)/100+' CBM':n+' carton'+(g.volOnly?'':` ${g.L}×${g.W}×${g.H}`);
+  const title=`Chưa xếp được ${amt} ${g.hb}`+(g.kg?` (tổng ${kgf(n*g.kg)} kg)`:'');
+  let cap=0;for(const U of Us)for(const q of U.pos)cap+=cartCap(q,g,eff);
+  const kgN=g.kg>0?Us.reduce((s,U)=>s+Math.floor(room(U)/g.kg+1e-9),0):n;
+  const unit=x=>g.fluid?r1(x*g.v*100)/100+' CBM':x+' carton';
+  if(kgN<n)R.push({k:'kg',t:`Thiếu tải: phần còn lại nặng ${kgf(n*g.kg)} kg, nhưng tải dư chỉ có ${roomList()} (đủ cho ${unit(Math.min(kgN,n))}).`});
+  if(cap<n)R.push({k:'space',t:`Thiếu chỗ: dù không tính tải, chỉ còn chỗ cho ${unit(cap)}`+(g.volOnly?` (đã tính hệ số xếp ${opt.eff}%)`:` (mỗi lớp cao ${g.H} cm)`)+`, cần ${unit(n)}.`});
+  if(!R.length)R.push({k:'mix',t:`Còn chỗ và còn tải nhưng không cùng một mâm (${roomList()}).`});
+  out.push({kind:'ctn',hb:g.hb,n,title,R})}
+ return out}
 function runOnce(defs,groups,cgs,opt,slot,cvol){
  let Us=defs.map(d=>mkULD(d,slot,opt.clr));let mix=0;const unP=[];
  const isW2=U=>U.type==='W2'||U.type==='W2S';const nW2=g=>g.pieces.filter(p=>p.w2).length;

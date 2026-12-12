@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 export function Viewer3D({ r, cur, setCur, col, std, colors }: { r: any; cur: number; setCur: (i: number) => void; col: (h: string) => string; std: number[]; colors: Record<string, string> }) {
   const cv = useRef<HTMLCanvasElement>(null); const V = useRef<Viewer | null>(null);
-  const [tip, setTip] = useState(""); const [gap, setGap] = useState(0); const [hull, setHull] = useState(true); const [sd, setSd] = useState(true); const [err, setErr] = useState(false); const [dk, setDk] = useState(() => document.documentElement.classList.contains("dark"));
+  const [tip, setTip] = useState(""); const [gap, setGap] = useState(0); const [hull, setHull] = useState(true); const [sd, setSd] = useState(true); const [fr, setFr] = useState(false); const [err, setErr] = useState(false); const [dk, setDk] = useState(() => document.documentElement.classList.contains("dark"));
   useEffect(() => { const o = new MutationObserver(() => setDk(document.documentElement.classList.contains("dark"))); o.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] }); return () => o.disconnect(); }, []);
   useEffect(() => {
     try { V.current = new Viewer(cv.current!); } catch { setErr(true); }
@@ -19,7 +19,7 @@ export function Viewer3D({ r, cur, setCur, col, std, colors }: { r: any; cur: nu
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [r, cur, dk]);
   useEffect(() => { V.current?.setExplode(gap); }, [gap]);
-  useEffect(() => { if (V.current) { V.current.showHull = hull; V.current.showStd = sd; V.current.applyToggles(); } }, [hull, sd]);
+  useEffect(() => { if (V.current) { V.current.showHull = hull; V.current.showStd = sd; V.current.showFree = fr; V.current.applyToggles(); } }, [hull, sd, fr]);
   const U = r?.Us[cur];
   const hbs: string[] = U ? U.hbs : [];
   return (
@@ -42,6 +42,7 @@ export function Viewer3D({ r, cur, setCur, col, std, colors }: { r: any; cur: nu
         <label className="flex items-center gap-3 text-ink-2">Tách tầng<Slider className="w-28" min={0} max={40} step={1} value={[gap]} onValueChange={(v) => setGap(v[0])} aria-label="Tách tầng" /></label>
         <label className="flex items-center gap-2 text-ink-2"><Switch checked={hull} onCheckedChange={setHull} />Contour</label>
         <label className="flex items-center gap-2 text-ink-2"><Switch checked={sd} onCheckedChange={setSd} />Chỗ kiện chuẩn</label>
+        <label className="flex items-center gap-2 text-ink-2"><Switch checked={fr} onCheckedChange={setFr} />Khoảng trống (dim)</label>
         <span className="ml-auto hidden text-[12px] text-mut lg:inline">Kéo để xoay · cuộn để phóng to · chuột phải để dời</span>
       </div>
     </div>
