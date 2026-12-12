@@ -12,12 +12,12 @@ import { cn } from "@/lib/utils";
 
 const RES: [string, string, any][] = [["tong-quan", "Tổng quan", LayoutGrid], ["mo-phong", "Mô phỏng 3D", Box], ["tung-mam", "Từng mâm", Rows3], ["doi-chieu", "Đối chiếu", ListChecks]];
 
-function NavItem({ active, icon: Icon, label, meta, onClick }: { active?: boolean; icon: any; label: string; meta?: ReactNode; onClick: () => void }) {
+function NavItem({ active, icon: Icon, label, meta, onClick, small }: { active?: boolean; icon: any; label: string; meta?: ReactNode; onClick: () => void; small?: boolean }) {
   return (
     <button type="button" onClick={onClick} aria-current={active ? "page" : undefined}
-      className={cn("press nav-item relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-left text-[14px]", active ? "bg-surface font-medium text-ink shadow-card" : "text-ink-2 hover:bg-hover hover:text-ink")}>
-      <Icon size={16} strokeWidth={active ? 2 : 1.8} className={cn("relative shrink-0", active && "text-acc")} />
-      {meta != null && <span className="num order-last ml-auto text-[12px] font-normal text-mut">{meta}</span>}
+      className={cn("press nav-item relative flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-[6px] text-left", small ? "text-[13px]" : "text-[14px]", active ? "bg-surface font-medium text-ink shadow-card" : "text-ink-2 hover:bg-hover hover:text-ink")}>
+      <Icon size={small ? 15 : 16} strokeWidth={active ? 2 : 1.8} className={cn("relative shrink-0", active && "text-acc")} />
+      {meta != null && <span className="num order-last ml-0.5 text-[12px] font-normal text-mut">{meta}</span>}
       <span className="relative truncate">{label}</span>
     </button>
   );
@@ -27,7 +27,7 @@ function Logo() {
   return (
     <div className="flex items-center gap-2 px-2 py-1.5">
       <span className="relative grid h-6 w-6 place-items-center rounded-[6px] bg-acc text-[13px] font-bold text-white dark:text-[#191918]">U<span className="absolute -right-[2px] -top-[2px] h-[7px] w-[7px] rounded-full bg-[#F6BF26]" /></span>
-      <span className="display text-[17px] font-semibold">Xếp tải ULD</span>
+      <span className="display hidden whitespace-nowrap text-[17px] font-semibold sm:inline">Xếp tải ULD</span>
     </div>
   );
 }
@@ -104,35 +104,26 @@ export default function App() {
   const stepMeta = [nRows || "–", nUld || "–", R ? `${R.used}/${R.Us.length}` : "–"];
 
   return (
-    <div className="flex min-h-dvh">
-      <aside className="sticky top-0 hidden h-dvh w-[200px] shrink-0 flex-col border-r border-line bg-sunken px-2.5 py-3 md:flex">
-        <div className="mb-4"><Logo /></div>
-        <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-3">
-          <div className="px-2.5 pb-1 text-[11.5px] font-medium text-mut">Các bước</div>
-          <nav className="flex flex-col gap-px" aria-label="Các bước">
+    <div className="min-h-dvh">
+      <header className="sticky top-0 z-30 border-b border-line bg-[color-mix(in_oklab,var(--bg)_88%,transparent)] backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1560px] items-center gap-3 px-4 py-2 md:gap-5 md:px-8">
+          <Logo />
+          <nav className="hidden items-center gap-1 md:flex" aria-label="Các bước">
             {([[1, "Điền hàng", ClipboardList], [2, "Chọn mâm", Boxes], [3, "Đề xuất", Sparkles]] as [number, string, any][]).map(([n, l, I], k) =>
               <NavItem key={n} active={step === n} icon={I} label={l} meta={stepMeta[k]} onClick={() => (n === 3 ? (R ? go(3) : propose()) : go(n))} />)}
           </nav>
-          {R && step === 3 && <>
-            <div className="px-2.5 pb-1 pt-5 text-[11.5px] font-medium text-mut">Kết quả</div>
-            <nav className="flex flex-col gap-px" aria-label="Kết quả">
-              {RES.map(([id, l, I]) => <NavItem key={id} active={spy === id} icon={I} label={l} onClick={() => jump(id)} />)}
-            </nav>
-          </>}
+          <div className="md:hidden"><Segmented label="Các bước" value={step} onChange={(n: number) => (n === 3 ? (R ? go(3) : propose()) : go(n))} options={[[1, "Hàng"], [2, "Mâm"], [3, "Đề xuất"]]} /></div>
+          <span className="flex-1" />
+          {R && step === 3 && <nav className="hidden items-center gap-1 xl:flex" aria-label="Kết quả">
+            {RES.map(([id, l, I]) => <NavItem key={id} small active={spy === id} icon={I} label={l} onClick={() => jump(id)} />)}
+          </nav>}
+          <button type="button" onClick={() => setTheme(!dark)} aria-label={dark ? "Giao diện sáng" : "Giao diện tối"} title={dark ? "Giao diện sáng" : "Giao diện tối"}
+            className="press inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink-2 hover:bg-hover hover:text-ink">{dark ? <Sun size={17} strokeWidth={1.8} /> : <Moon size={17} strokeWidth={1.8} />}</button>
         </div>
-        <div className="mt-auto flex flex-col gap-px">
-          <button type="button" onClick={() => setTheme(!dark)} className="press nav-item flex items-center gap-2.5 rounded-lg px-2.5 py-[6px] text-[13.5px] text-ink-2 hover:bg-hover hover:text-ink">
-            {dark ? <Sun size={16} strokeWidth={1.8} /> : <Moon size={16} strokeWidth={1.8} />}<span>{dark ? "Giao diện sáng" : "Giao diện tối"}</span></button>
-          <p className="px-2.5 pt-2 text-[11.5px] leading-snug text-mut">Dữ liệu chỉ lưu trong trình duyệt này.</p>
-        </div>
-      </aside>
+      </header>
 
-      <main className="min-w-0 flex-1 pb-10">
-        <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-line bg-bg/90 px-4 py-2 backdrop-blur md:hidden">
-          <Logo />
-          <Segmented label="Các bước" value={step} onChange={(n: number) => (n === 3 ? (R ? go(3) : propose()) : go(n))} options={[[1, "Hàng"], [2, "Mâm"], [3, "Đề xuất"]]} />
-        </div>
-        <div className="mx-auto max-w-[1240px] px-4 pt-6 md:px-10 md:pt-8">
+      <main className="min-w-0 pb-10">
+        <div className="mx-auto max-w-[1560px] px-4 pt-6 md:px-8 md:pt-8">
           <div key={step} className="rise mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
             <div className="min-w-0">
               <div className="label mb-1.5">{H.eyebrow}</div>

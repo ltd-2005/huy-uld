@@ -75,7 +75,7 @@ function ease(x: number) {
   for (let i = 0; i < 24; i++) { t = (lo + hi) / 2; if (bx(t) < x) lo = t; else hi = t; }
   return by(t);
 }
-const OFFSET = 16;
+const OFFSET = 68;
 const topOf = (id: string) => { const el = document.getElementById(id); return el ? Math.max(0, el.getBoundingClientRect().top + scrollY - OFFSET) : 0; };
 /** Glide the window to a section on the app curve; any wheel, touch or key ends it. */
 export function scrollToSection(id: string, onDone?: () => void) {
