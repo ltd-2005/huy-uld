@@ -8,6 +8,9 @@ module.exports = {
   theme: {
     extend: {
       colors: {
+        bg: "var(--bg)", surface: "var(--surface)", sunken: "var(--sunken)", hover: "var(--hover)",
+        ink: "var(--ink)", "ink-2": "var(--ink-2)", mut: "var(--mut)", line: "var(--line)", "line-strong": "var(--line-strong)",
+        acc: "var(--acc)", "acc-soft": "var(--acc-soft)", pen: "var(--pen)", "pen-soft": "var(--pen-soft)", good: "var(--good)", "good-soft": "var(--good-soft)",
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
@@ -42,6 +45,8 @@ module.exports = {
           foreground: "hsl(var(--card-foreground))",
         },
       },
+      boxShadow: { card: "var(--shadow)", pop: "var(--shadow-pop)" },
+      fontFamily: { sans: ['"Bricolage Grotesque"', "ui-sans-serif", "system-ui", "sans-serif"] },
       borderRadius: {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",

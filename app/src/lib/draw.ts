@@ -4,14 +4,14 @@ export const esc = (s: any) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&"
 export const f1 = (v: number) => String(Math.round(v * 10) / 10);
 export const f2 = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
 export const nf = (v: number) => Math.round(v).toLocaleString("vi-VN");
-export const PAL = ["#1f6fd1", "#d1495b", "#2a9d8f", "#e07a1f", "#6a4c93", "#3d7a12", "#b5179e", "#8d5a3c", "#264b7a", "#c9a227", "#00838f", "#9c2c2c", "#5c6f8a", "#7b2cbf", "#2b9348", "#ad5d00", "#3f88c5", "#a23b72", "#457b9d", "#6d6875"];
+export const PAL = ["#039BE5", "#F4511E", "#33B679", "#8E24AA", "#F6BF26", "#3F51B5", "#E67C73", "#0B8043", "#7986CB", "#D50000", "#616161"];
 export const stackH = (p: any) => p.stack.reduce((s: number, q: any) => s + q.H, p.stack.length ? p.stack[0].sk || 0 : 0);
 const SKID = "#9a6b3f";
 const skidSvg = (x: number, y: number, w: number, h: number) => h > 0 ? `<rect x="${x + 3}" y="${y}" width="${w - 6}" height="${h}" fill="${SKID}"/><line x1="${x + 3}" y1="${y + h / 2}" x2="${x + w - 3}" y2="${y + h / 2}" stroke="#6e4a29" stroke-width=".8"/>` : "";
 export const short = (s: string) => (s.length > 11 ? s.slice(0, 10) + "…" : s);
 
 const v = (n: string) => `hsl(var(--${n}))`;
-const INK = v("foreground"), MUT = v("muted-foreground"), CARD = v("card"), ACC = v("primary"), RED = "#e0475b", SIL = v("silver");
+const INK = v("foreground"), MUT = v("muted-foreground"), CARD = v("card"), ACC = v("primary"), RED = "var(--pen)", SIL = v("silver");
 
 export function prepare(r: any) {
   const cnt: Record<string, number> = {};
