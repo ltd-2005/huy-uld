@@ -1,0 +1,122 @@
+import { E, X, CT } from "./plan";
+
+export const esc = (s: any) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as any)[c]);
+export const f1 = (v: number) => String(Math.round(v * 10) / 10);
+export const f2 = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
+export const nf = (v: number) => Math.round(v).toLocaleString("vi-VN");
+export const PAL = ["#1f6fd1", "#d1495b", "#2a9d8f", "#e07a1f", "#6a4c93", "#3d7a12", "#b5179e", "#8d5a3c", "#264b7a", "#c9a227", "#00838f", "#9c2c2c", "#5c6f8a", "#7b2cbf", "#2b9348", "#ad5d00", "#3f88c5", "#a23b72", "#457b9d", "#6d6875"];
+export const stackH = (p: any) => p.stack.reduce((s: number, q: any) => s + q.H, p.stack.length ? p.stack[0].sk || 0 : 0);
+const SKID = "#9a6b3f";
+const skidSvg = (x: number, y: number, w: number, h: number) => h > 0 ? `<rect x="${x + 3}" y="${y}" width="${w - 6}" height="${h}" fill="${SKID}"/><line x1="${x + 3}" y1="${y + h / 2}" x2="${x + w - 3}" y2="${y + h / 2}" stroke="#6e4a29" stroke-width=".8"/>` : "";
+export const short = (s: string) => (s.length > 11 ? s.slice(0, 10) + "…" : s);
+
+const v = (n: string) => `hsl(var(--${n}))`;
+const INK = v("foreground"), MUT = v("muted-foreground"), CARD = v("card"), ACC = v("primary"), RED = "#e0475b", SIL = v("silver");
+
+export function prepare(r: any) {
+  const cnt: Record<string, number> = {};
+  for (const U of r.Us) {
+    cnt[U.type] = (cnt[U.type] || 0) + 1; U.no = cnt[U.type]; U.name = `${CT[U.type].name} ${U.no}`;
+    U.y0s = []; for (let j = 0; j < U.ny; j++) U.y0s.push(j < Math.ceil(U.ny / 2) ? j * U.sy : U.Y - (U.ny - j) * U.sy);
+    layout(U);
+    U.pv = 0; U.cv = 0;
+    for (const p of U.pos) { for (const q of p.stack) U.pv += (q.L * q.W * q.H) / 1e6; for (const c of p.cart) U.cv += c.cbm || 0; }
+    U.cap = r.cvol[U.id];
+    U.hbs = [...new Set(U.pos.flatMap((p: any) => [...p.stack.map((q: any) => q.hb), ...p.cart.map((c: any) => c.hb)]))];
+    U.mbs = [...new Set(U.pos.flatMap((p: any) => [...p.stack.map((q: any) => q.mb), ...p.cart.map((c: any) => c.mb)]).filter(Boolean))];
+    U.has = U.pos.some((p: any) => p.stack.length || p.cart.length);
+  }
+  return r;
+}
+function layout(U: any) {
+  const half = Math.ceil(U.nx / 2), hy = Math.ceil(U.ny / 2);
+  for (let j = 0; j < U.ny; j++) {
+    const ps = U.pos.filter((p: any) => p.j === j);
+    let cur = 0;
+    for (const p of ps.filter((p: any) => p.i < half).sort((a: any, b: any) => a.i - b.i)) { const w = Math.max(p.x1 - p.x0, p.a || 0); p.dx = cur; p.dw = w; cur += w; }
+    cur = X;
+    for (const p of ps.filter((p: any) => p.i >= half).sort((a: any, b: any) => b.i - a.i)) { const w = Math.max(p.x1 - p.x0, p.a || 0); cur -= w; p.dx = cur; p.dw = w; }
+  }
+  for (const p of U.pos) {
+    const a = p.stack.length ? p.a : p.x1 - p.x0;
+    p.ox = p.i < half ? p.dx : p.dx + p.dw - a; p.oa = a;
+    p.ob = p.stack.length ? p.b : p.y1 - p.y0; p.oy = p.j < hy ? p.y0 : p.y1 - p.ob;
+  }
+}
+export const upX = (q: any, p: any) => (q.L <= p.oa + 2 && q.W <= p.ob + 2 ? q.L : q.W);
+export const laneLimit = (U: any, j: number) => Math.min(...U.pos.filter((p: any) => p.j === j && p.m === 1).map((p: any) => p.hmax));
+
+function box(x: number, y: number, w: number, h: number, c: string, l: string, hh: string, ns: boolean) {
+  let s = `<rect x="${x + 1}" y="${y}" width="${w - 2}" height="${h}" fill="${c}" stroke="${CARD}" stroke-width="1.2"/>`;
+  if (ns) s += `<line x1="${x + 4}" y1="${y + 4}" x2="${x + w - 4}" y2="${y + 4}" stroke="#fff" stroke-width="2"/>`;
+  if (h >= 32) s += `<text x="${x + w / 2}" y="${y + h / 2 - 2}" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">${esc(l)}</text><text x="${x + w / 2}" y="${y + h / 2 + 12}" text-anchor="middle" font-size="10.5" fill="#fff" class="mono">${hh}</text>`;
+  else s += `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" font-size="9.5" font-weight="600" fill="#fff">${esc(l)} · ${hh}</text>`;
+  return s;
+}
+export function elevSVG(U: any, j: number, col: (h: string) => string, std: number[]) {
+  const T = U.T, top = T.top, y0 = U.y0s[j], y1 = y0 + U.sy;
+  let pr = "", pl = "";
+  for (let x = 0; x <= X; x += 2) { const c = E.minCeil(T, x, x, y0, y1); pr += `L${x} ${top - c}`; pl += (x ? "L" : "M") + x + " " + (top - c + U.clr); }
+  let s = `<path d="M0 ${top}${pr}L${X} ${top}Z" fill="${CARD}" stroke="${ACC}" stroke-width="1.6"/><path d="${pl}" fill="none" stroke="${RED}" stroke-width="1.1" stroke-dasharray="6 4"/><line x1="-6" y1="${top}" x2="${X + 6}" y2="${top}" stroke="${SIL}" stroke-width="4"/>`;
+  const [sL, sW, sH] = std;
+  for (const p of U.pos.filter((p: any) => j >= p.j && j < p.j + p.m)) {
+    let y = top; const bx = p.ox, ba = p.oa;
+    const sk0 = p.stack.length ? p.stack[0].sk || 0 : 0; if (sk0) { y -= sk0; s += skidSvg(bx, y, ba, sk0); }
+    p.stack.forEach((q: any, k: number) => { const w = k ? upX(q, p) : ba; const x = bx + (ba - w) / 2; y -= q.H; s += box(x, y, w, q.H, col(q.hb), short(q.hb), f1(q.H), q.ns); });
+    for (const c of p.cart) { if (c.sk) { y -= c.sk; s += skidSvg(bx, y, ba, c.sk); } y -= c.h; s += `<rect x="${bx + 1}" y="${y}" width="${ba - 2}" height="${c.h}" fill="${col(c.hb)}" fill-opacity=".3" stroke="${col(c.hb)}" stroke-width="1.2"/><text x="${bx + ba / 2}" y="${y + c.h / 2 + 4}" text-anchor="middle" font-size="10" font-weight="600" fill="${INK}">CTN ${esc(short(c.hb))} ${c.fluid ? f2(c.cbm || 0) + " CBM" : "×" + c.n}</text>`; }
+    const cw = p.x1 - p.x0;
+    const sw = p.stack.length ? Math.min(ba, sL <= ba + 2 ? sL : sW) : Math.min(cw, sL <= cw ? sL : sW);
+    for (let k = 0; k < p.std; k++) { y -= sH; s += `<rect x="${bx + (ba - sw) / 2 + 1}" y="${y}" width="${sw - 2}" height="${sH}" fill="none" stroke="${MUT}" stroke-width="1.2" stroke-dasharray="5 4"/><text x="${bx + ba / 2}" y="${y + sH / 2 + 4}" text-anchor="middle" font-size="10" fill="${MUT}">kiện TC</text>`; }
+    const used = stackH(p) + p.cartH;
+    if (p.stack.length || p.cart.length) s += `<text x="${bx + ba / 2}" y="${top - used - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="${INK}" class="mono">${f1(used)}</text>`;
+    if (j === p.j) s += `<text x="${bx + ba / 2}" y="${top + 16}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono">${p.j + 1}-${p.i + 1} · dư ${f1(p.hmax - used)}</text>`;
+  }
+  s += `<text x="-6" y="4" text-anchor="end" font-size="10" fill="${MUT}" class="mono">${T.top}</text>`;
+  return { vb: `-30 -20 ${X + 44} ${top + 46}`, s };
+}
+export function topSVG(U: any, col: (h: string) => string) {
+  const T = U.T;
+  let s = T.z.map(([a, b, c, d]: number[]) => `<rect x="${a}" y="${c}" width="${b - a}" height="${d - c}" fill="${SIL}" opacity=".35"/>`).join("");
+  s += `<rect x="0" y="0" width="${X}" height="${U.Y}" fill="none" stroke="${INK}" stroke-width="1.6"/>`;
+  for (const p of U.pos) {
+    const lines: [string, number][] = [];
+    for (const c of [...p.cart].reverse()) lines.push(["CTN " + short(c.hb) + (c.fluid ? " " + f2(c.cbm || 0) + " CBM" : " ×" + c.n), 0]);
+    for (const q of [...p.stack].reverse()) lines.push([short(q.hb) + " " + f1(q.H), 0]);
+    const skx = p.stack.length ? p.stack[0].sk || 0 : (p.cart[0] && p.cart[0].sk) || 0; if (skx) lines.push(["giá " + skx, 0]);
+    if (p.stack.length || p.cart.length) lines.push(["= " + f1(stackH(p) + p.cartH) + " / " + f1(p.hmax), 1]);
+    if (p.std) lines.push(["+" + p.std + " kiện TC", 2]);
+    const has = p.stack.length; const x = p.ox, y = p.oy, w = p.oa, h = p.ob;
+    if (has) s += `<rect x="${x + 1}" y="${y + 1}" width="${w - 2}" height="${h - 2}" fill="${col(p.stack[0].hb)}" rx="2"/>`;
+    else s += `<rect x="${x + 1}" y="${y + 1}" width="${w - 2}" height="${h - 2}" fill="none" stroke="${MUT}" stroke-dasharray="${p.std ? "5 4" : "2 4"}" stroke-width="1.2" rx="2"/>`;
+    if (!has && p.cart.length) s += `<rect x="${x + 1}" y="${y + 1}" width="${w - 2}" height="${h - 2}" fill="${col(p.cart[0].hb)}" fill-opacity=".3"/>`;
+    const fs = Math.max(7.5, Math.min(10.5, (h - 8) / (lines.length + 1), w / 9)); const c = has ? "#fff" : MUT;
+    const yy = y + h / 2 - ((lines.length - 1) * fs * 1.25) / 2 + fs / 3;
+    lines.forEach(([t, b], k) => { s += `<text x="${x + w / 2}" y="${yy + k * fs * 1.25}" text-anchor="middle" font-size="${fs}" ${b === 1 ? 'font-weight="700"' : ""} fill="${c}">${esc(t)}</text>`; });
+  }
+  for (let j = 0; j < U.ny; j++) { const cy = U.y0s[j] + U.sy / 2; s += `<text x="-8" y="${cy}" text-anchor="middle" font-size="10" fill="${MUT}" transform="rotate(-90 -8 ${cy})">Dãy ${j + 1}</text>`; }
+  s += `<text x="${X / 2}" y="${U.Y + 14}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono">318</text><text x="${X + 9}" y="${U.Y / 2}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono" transform="rotate(90 ${X + 9} ${U.Y / 2})">${U.Y}</text>`;
+  return { vb: `-20 -6 ${X + 40} ${U.Y + 26}`, s };
+}
+export function sectionSVG(T: any, clr: number) {
+  const H = T.top;
+  const sec = (len: number, fn: (u: number) => number, ox: number) => {
+    let p = `M${ox} ${H}`; for (let u = 0; u <= len; u += 2) p += `L${ox + u} ${H - fn(Math.min(u, len))}`; p += `L${ox + len} ${H}Z`;
+    let q = ""; for (let u = 0; u <= len; u += 2) q += (u ? "L" : "M") + (ox + u) + " " + (H - fn(Math.min(u, len)) + clr);
+    return `<path d="${p}" fill="${CARD}" stroke="${ACC}" stroke-width="1.6"/><path d="${q}" fill="none" stroke="${RED}" stroke-width="1" stroke-dasharray="5 4"/>`;
+  };
+  const s = sec(T.Y, (y) => T.c(159, y), 0) + sec(X, (x) => T.c(x, T.Y - 1), T.Y + 40) +
+    `<text x="${T.Y / 2}" y="${H + 16}" text-anchor="middle" font-size="11" fill="${MUT}">cạnh ${T.Y}</text><text x="${T.Y + 40 + X / 2}" y="${H + 16}" text-anchor="middle" font-size="11" fill="${MUT}">cạnh 318</text><text x="-4" y="4" text-anchor="end" font-size="11" fill="${MUT}" class="mono">${T.top}</text>`;
+  return { vb: `-26 -16 ${T.Y + X + 60} ${H + 44}`, s };
+}
+export function planText(r: any) {
+  const L: string[] = [];
+  for (const U of r.Us) {
+    L.push(`${U.name}${U.mbs.length ? " [" + U.mbs.join(", ") + "]" : ""} · ${nf(U.kg)} kg · dư ${f2(U.cap - U.pv - U.cv)} CBM · ${U.std} kiện TC`);
+    for (const p of [...U.pos].sort((a: any, b: any) => a.j - b.j || a.i - b.i)) {
+      const sk1 = p.stack.length ? p.stack[0].sk || 0 : 0;
+      const parts = (sk1 ? [`giá ${sk1}`] : []).concat(p.stack.map((q: any) => `${q.hb} ${f1(q.H)}`)).concat(p.cart.map((c: any) => (c.fluid ? `CTN ${c.hb} ${f2(c.cbm || 0)} CBM` : `CTN ${c.hb} x${c.n}`)));
+      L.push(`  ${p.j + 1}-${p.i + 1}: ${parts.length ? parts.join(" + ") + " = " + f1(stackH(p) + p.cartH) : "trống"} / ${f1(p.hmax)}${p.std ? ` (+${p.std} TC)` : ""}`);
+    }
+  }
+  return L.join("\n");
+}

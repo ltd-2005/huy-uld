@@ -1,0 +1,258 @@
+export function engineFactory(){
+'use strict';
+// ===== ULD load planning engine (pure, no DOM) =====
+const X=318;
+const CT={
+ MDNH:{name:'MDNH',Y:244,top:244,kg:2100,desc:'Cao 244. Thẳng đứng tới 192, vát một bên rộng 122 theo cạnh 244.',ax:'y',c:(x,y)=>y<122?192+52*y/122:244,z:[[0,318,0,122]]},
+ Q6:{name:'Q6',Y:244,top:244,kg:2700,desc:'Hộp chữ nhật, cao 244.',ax:'y',c:()=>244,z:[]},
+ Q7:{name:'Q7',Y:244,top:300,kg:3000,desc:'Phần cao 300 rộng 180 (theo cạnh 244), rồi bậc 10×10 hạ dần xuống 244 ở mép.',ax:'y',c:(x,y)=>y<=180?300:Math.max(244,300-10*Math.ceil((y-180)/10)),z:[[0,318,180,244]]},
+ Q7T:{name:'Q7-T',Y:244,top:300,kg:1800,desc:'Hình dạng như Q7, tải tối đa 1800 kg. Phần cao 300 rộng 180 (theo cạnh 244), rồi bậc 10×10 hạ dần xuống 244 ở mép.',ax:'y',c:(x,y)=>y<=180?300:Math.max(244,300-10*Math.ceil((y-180)/10)),z:[[0,318,180,244]]},
+ A1:{name:'A1',Y:244,top:244,kg:1650,desc:'Thẳng đứng 155, vát cao 89 vào 122 mỗi bên theo cạnh 318, mặt trên 74.',ax:'x',c:x=>{const d=Math.min(x,X-x);return d<122?155+89*d/122:244},z:[[0,122,0,244],[196,318,0,244]]},
+ A2:{name:'A2',Y:244,top:244,kg:2500,desc:'Thẳng đứng 170, vát cao 74 vào 40 mỗi bên theo cạnh 318, mặt trên 238.',ax:'x',c:x=>{const d=Math.min(x,X-x);return d<40?170+74*d/40:244},z:[[0,40,0,244],[278,318,0,244]]},
+ Q5:{name:'Q5',Y:244,top:300,kg:2600,desc:'Cao 300, phía thấp 193, mặt trên phẳng 117, dốc ở giữa. Chỉ máy bay chở hàng.',ax:'y',c:(x,y)=>y<127?193+107*y/127:300,z:[[0,318,0,127]]},
+ W2:{name:'W2',Y:244,top:163,kg:1650,desc:'Cao 163 trên đế 318×244. Phần cánh (rộng 470, từ độ cao 76) không tính cho pallet.',ax:'y',c:()=>163,z:[]},
+ W2S:{name:'W2 đế 224',Y:224,top:163,kg:1650,desc:'Như W2 nhưng cạnh đáy 224.',ax:'y',c:()=>163,z:[]}
+};
+const r1=v=>Math.round(v*10)/10;
+const MC=new Map();
+function minCeil(T,x0,x1,y0,y1){
+ const key=T.name+'|'+[x0,x1,y0,y1].join(',');if(MC.has(key))return MC.get(key);
+ let m=1e9;const sx=Math.max(1,(x1-x0)/40),sy=Math.max(1,(y1-y0)/40);
+ for(let x=x0;;x+=sx){const xx=Math.min(x,x1);for(let y=y0;;y+=sy){const yy=Math.min(y,y1);const v=T.c(xx,yy);if(v<m)m=v;if(yy>=y1)break}if(xx>=x1)break}
+ MC.set(key,m);return m}
+function contourVol(T,clr){let v=0;for(let x=1;x<X;x+=2)for(let y=1;y<T.Y;y+=2)v+=Math.max(0,T.c(x,y)-clr)*4;return v/1e6}
+const gx=(U,i)=>i<Math.ceil(U.nx/2)?i*U.sx:X-(U.nx-i)*U.sx;
+const gy=(U,j)=>j<Math.ceil(U.ny/2)?j*U.sy:U.Y-(U.ny-j)*U.sy;
+function mkPos(U,i,j,n,m){
+ const x0=gx(U,i),x1=gx(U,i+n-1)+U.sx,y0=gy(U,j),y1=gy(U,j+m-1)+U.sy;
+ return {i,j,n,m,x0,x1,y0,y1,hmax:Math.floor((minCeil(U.T,x0,x1,y0,y1)-U.clr)*10)/10,stack:[],ex:0,ey:0,a:0,b:0,cart:[],cartH:0,std:0}}
+function mkULD(def,slot,clr){
+ const T=CT[def.type],Y=T.Y;let b=null;
+ for(const [sx,sy] of [[slot[0],slot[1]],[slot[1],slot[0]]]){const nx=Math.floor(X/sx),ny=Math.floor(Y/sy);
+  if(!b||nx*ny>b.nx*b.ny||(nx*ny===b.nx*b.ny&&ny>b.ny))b={sx,sy,nx,ny}}
+ if(!b.nx||!b.ny)b={sx:X,sy:Y,nx:1,ny:1};
+ const U={tall:0,tcap:def.type==='Q7'||def.type==='Q7T'?3:1e9,id:def.id,type:def.type,T,max:def.max,...b,Y,clr,kg:0,groups:new Set(),excl:null,pos:[],
+  lane:Array(b.ny).fill(X-b.nx*b.sx),col:Array(b.nx).fill(Y-b.ny*b.sy)};
+ for(let j=0;j<b.ny;j++)for(let i=0;i<b.nx;i++)U.pos.push(mkPos(U,i,j,1,1));
+ return U}
+function cloneU(U){return {...U,groups:new Set(U.groups),lane:[...U.lane],col:[...U.col],pos:U.pos.map(p=>({...p,stack:[...p.stack],cart:p.cart.map(c=>({...c}))}))}}
+const fitsOn=(u,l,t=2)=>(u.L<=l.L+t&&u.W<=l.W+t)||(u.W<=l.L+t&&u.L<=l.W+t);
+function orient(p,pos,U){
+ const w=pos.x1-pos.x0,d=pos.y1-pos.y0;let best=null;
+ for(const [a,b] of [[p.L,p.W],[p.W,p.L]]){
+  const ex=Math.max(0,a-w),ey=Math.max(0,b-d);let ok=true;
+  if(ex>0)for(let j=pos.j;j<pos.j+pos.m;j++)if(U.lane[j]+pos.ex<ex-1e-9)ok=false;
+  if(ey>0)for(let i=pos.i;i<pos.i+pos.n;i++)if(U.col[i]+pos.ey<ey-1e-9)ok=false;
+  if(ok&&(!best||ex+ey<best.ex+best.ey))best={a,b,ex,ey}}
+ return best}
+let CAPOFF=false;const isTall=p=>p.H>=120;const nTall=a=>{let n=0;for(const p of a)if(isTall(p))n++;return n};
+function arrange(arr,pos,U,addKg){
+ if(U.kg+addKg>U.max+1e-6)return null;
+ if(!CAPOFF&&U.tall-nTall(pos.stack)+nTall(arr)>U.tcap)return null;
+ const ns=arr.filter(p=>p.ns);if(ns.length>1)return null;
+ const s=arr.filter(p=>!p.ns).sort((a,b)=>b.L*b.W-a.L*a.W||b.kg-a.kg||b.H-a.H).concat(ns);
+ let h=s[0].sk||0;for(const p of s)h+=p.H;if(h>pos.hmax+1e-6)return null;
+ for(let k=1;k<s.length;k++)if(!fitsOn(s[k],s[k-1]))return null;
+ const o=orient(s[0],pos,U);if(!o)return null;
+ return {s,o,h}}
+function commit(pos,U,r,addKg){
+ U.tall+=nTall(r.s)-nTall(pos.stack);
+ for(let j=pos.j;j<pos.j+pos.m;j++)U.lane[j]+=pos.ex-r.o.ex;
+ for(let i=pos.i;i<pos.i+pos.n;i++)U.col[i]+=pos.ey-r.o.ey;
+ pos.ex=r.o.ex;pos.ey=r.o.ey;pos.a=r.o.a;pos.b=r.o.b;pos.stack=r.s;U.kg+=addKg}
+const stackH=p=>p.stack.reduce((s,q)=>s+q.H,p.stack.length?(p.stack[0].sk||0):0);
+function fillPos(U,pos,kinds,deep){
+ const st=pos.stack;if(st.length&&st[st.length-1].ns)return;
+ const ks=kinds.filter(k=>k.list.length);if(!ks.length)return;
+ let best=null;
+ const greedy=(cur,cnt,kg)=>{let again=true;
+  while(again){again=false;for(const k of ks){if(k.list.length-(cnt.get(k)||0)<=0)continue;
+   if(arrange([...cur,k.rep],pos,U,kg+k.rep.kg)){cur=[...cur,k.rep];cnt.set(k,(cnt.get(k)||0)+1);kg+=k.rep.kg;again=true;break}}}
+  return {cur,cnt,kg}};
+ const consider=res=>{let h=0;for(const p of res.cur)h+=p.H;const n=res.cur.length;
+  if(!best||h>best.h+1e-6||(Math.abs(h-best.h)<1e-6&&n<best.n))best={...res,h,n}};
+ for(const a of ks){
+  if(!arrange([...st,a.rep],pos,U,a.rep.kg))continue;
+  if(deep)for(const b of ks){if(b.list.length-(b===a?1:0)<=0)continue;
+   if(!arrange([...st,a.rep,b.rep],pos,U,a.rep.kg+b.rep.kg))continue;
+   const c2=new Map([[a,1]]);c2.set(b,(c2.get(b)||0)+1);consider(greedy([...st,a.rep,b.rep],c2,a.rep.kg+b.rep.kg))}
+  consider(greedy([...st,a.rep],new Map([[a,1]]),a.rep.kg))}
+ if(!best)return;
+ const real=[...st];let kg=0;
+ for(const [k,c] of best.cnt)for(let t=0;t<c;t++){const p=k.list.pop();real.push(p);kg+=p.kg}
+ const r=arrange(real,pos,U,kg);if(r)commit(pos,U,r,kg);
+ else{for(const p of real.slice(st.length))kinds.find(k=>k.rep.kind===p.kind).list.push(p)}}
+function cellFits(p,U){const ex=X-U.nx*U.sx,ey=U.Y-U.ny*U.sy;
+ return (p.L<=U.sx+ex&&p.W<=U.sy+ey)||(p.W<=U.sx+ex&&p.L<=U.sy+ey)}
+function placeBlock(Us,p){
+ let best=null;
+ for(const U of Us){if(U.kg+p.kg>U.max)continue;
+  for(let n=1;n<=U.nx;n++)for(let m=1;m<=U.ny;m++)for(let i=0;i+n<=U.nx;i++)for(let j=0;j+m<=U.ny;j++){
+   if(best&&n*m>best.n*best.m)continue;
+   const cells=U.pos.filter(q=>q.n===1&&q.m===1&&q.i>=i&&q.i<i+n&&q.j>=j&&q.j<j+m&&!q.stack.length&&!q.cart.length);
+   if(cells.length!==n*m)continue;
+   const t=mkPos(U,i,j,n,m);if(p.H>t.hmax)continue;
+   const r=arrange([p],t,U,p.kg);if(!r)continue;
+   if(!best||n*m<best.n*best.m||t.hmax<best.t.hmax)best={U,t,r,n,m,cells}}}
+ if(!best)return false;
+ const {U,t,r,cells}=best;U.pos=U.pos.filter(q=>!cells.includes(q));U.pos.push(t);commit(t,U,r,p.kg);return true}
+function packInto(Us,pieces,asc,over){
+ const un=[],normal=[],big=[];
+ for(const p of pieces)(Us.some(U=>cellFits(p,U))?normal:big).push(p);
+ big.sort((a,b)=>b.L*b.W-a.L*a.W);
+ for(const p of big)if(!placeBlock(Us,p))un.push(p);
+ const km=new Map();for(const p of normal){if(!km.has(p.kind))km.set(p.kind,{rep:p,list:[]});km.get(p.kind).list.push(p)}
+ const kinds=[...km.values()].sort((a,b)=>b.rep.H-a.rep.H||b.list.length-a.list.length);
+ const P=[];Us.forEach((U,ui)=>U.pos.forEach((pos,pi)=>P.push([U,pos,ui,pi])));
+ P.sort((A,B)=>{const fa=A[1].hmax-stackH(A[1]),fb=B[1].hmax-stackH(B[1]);return (asc?fa-fb:fb-fa)||A[2]-B[2]||A[3]-B[3]});
+ const deep=kinds.length<=14;
+ for(const [U,pos] of P)fillPos(U,pos,kinds,deep);
+ if(over&&kinds.some(k=>k.list.length)){CAPOFF=true;try{for(const [U,pos] of P)fillPos(U,pos,kinds,deep)}finally{CAPOFF=false}}
+ for(const k of kinds)un.push(...k.list);
+ return un}
+function bestPack(Us,pieces,over){
+ let best=null;
+ for(const asc of [false,true]){const C=Us.map(cloneU);const un=packInto(C,pieces,asc,over);
+  const used=C.reduce((s,U)=>s+U.pos.filter(p=>p.stack.length).length,0);
+  if(!best||un.length<best.un.length||(un.length===best.un.length&&used<best.used))best={Us:C,un,used}}
+ return best}
+// ---- cartons ----
+function topDims(pos){if(pos.stack.length){const t=pos.stack[pos.stack.length-1];return [Math.min(t.L,pos.a||t.L),Math.min(t.W,pos.b||t.W),t]}return [pos.x1-pos.x0,pos.y1-pos.y0,null]}
+function cartCap(pos,g,eff){
+ const [A,B,t]=topDims(pos);if(t&&t.ns)return 0;
+ const empty=!pos.stack.length&&!pos.cart.length;const free=pos.hmax-stackH(pos)-pos.cartH-(empty?g.sk||0:0);if(free<=0)return 0;
+ if(g.volOnly)return Math.floor(A*B*free*eff/1e6/g.v+1e-9);
+ const per=Math.max(Math.floor(A/g.L)*Math.floor(B/g.W),Math.floor(A/g.W)*Math.floor(B/g.L));
+ return per*Math.floor(free/g.H+1e-9)}
+function cartPut(pos,g,n,eff){
+ const [A,B]=topDims(pos);let h;const sk=!pos.stack.length&&!pos.cart.length?(g.sk||0):0;
+ if(g.volOnly)h=n*g.v*1e6/(A*B*eff);
+ else{const per=Math.max(Math.floor(A/g.L)*Math.floor(B/g.W),Math.floor(A/g.W)*Math.floor(B/g.L));h=Math.ceil(n/per)*g.H}
+ pos.cart.push({hb:g.hb,mb:g.mb,keep:g.keep,fluid:g.fluid,n,h:r1(h),sk,L:g.L,W:g.W,H:g.H,volOnly:g.volOnly});pos.cartH=r1(pos.cartH+h+sk)}
+function freeCBM(U,cv){let used=0;for(const q of U.pos){for(const s of q.stack)used+=s.L*s.W*s.H/1e6;for(const k of q.cart)used+=k.cbm}return cv-used}
+function placeCartons(Us,cgs,opt,cvol){
+ const eff=opt.eff/100,un=[];let mix=0;
+ for(const g of cgs){
+  let left=g.n;
+  const has=U=>U.pos.some(q=>q.stack.some(s=>s.hb===g.hb)||q.cart.some(c=>c.hb===g.hb));
+  const ok=U=>true;
+  const fr=U=>freeCBM(U,cvol[U.id]);
+  const tiers=[Us.filter(U=>has(U)&&ok(U)),Us.filter(U=>!has(U)&&U.groups.size&&ok(U)).sort((a,b)=>fr(b)-fr(a)),Us.filter(U=>!U.groups.size),Us.filter(U=>!ok(U))];
+  const order=[...new Set(tiers.flat())];
+  const posOrder=U=>U.pos.filter(q=>q.stack.length).sort((a,b)=>(a.hmax-stackH(a)-a.cartH)-(b.hmax-stackH(b)-b.cartH)).concat(U.pos.filter(q=>!q.stack.length));
+  const capU=U=>{let c=0;for(const q of U.pos)c+=cartCap(q,g,eff);const w=g.kg>0?Math.floor((U.max-U.kg)/g.kg+1e-9):1e9;return Math.min(c,w)};
+  const fill=(U,want)=>{let put=0;for(const q of posOrder(U)){if(put>=want)break;const w=g.kg>0?Math.floor((U.max-U.kg)/g.kg+1e-9):1e9;const c=Math.min(cartCap(q,g,eff),want-put,w);if(c>0){cartPut(q,g,c,eff);q.cart[q.cart.length-1].cbm=c*g.v;U.kg+=c*g.kg;put+=c}}
+   if(put)U.groups.add('C:'+g.hb);return put};
+  const near=[...new Set([...tiers[0],...tiers[1]])];
+  const nearCap=near.reduce((s,U)=>s+capU(U),0);
+  if(g.keep){const own=tiers[0];const pick=own.length?own:[...tiers[1],...tiers[2]];const w1=pick.find(U=>capU(U)>=left);
+   if(w1)left-=fill(w1,left);else for(const U of [...new Set([...own,...order])]){if(left<=0)break;left-=fill(U,left)}
+   if(left>0)un.push({...g,n:left});continue}
+  const whole=near.find(U=>capU(U)>=left);
+  if(whole)left-=fill(whole,left);
+  else if(nearCap>=left)for(const U of near){if(left<=0)break;left-=fill(U,left)}
+  else{const f=tiers[2].find(U=>capU(U)>=left);
+   if(f&&!near.length)left-=fill(f,left);
+   else for(const U of order){if(left<=0)break;left-=fill(U,left)}}
+  if(left>0)un.push({...g,n:left})}
+ return {un,mix}}
+function countStd(Us,opt){
+ const [L,W,H]=opt.std;const sp={L,W,H,kg:0};let tot=0;
+ for(const U of Us){U.std=0;for(const q of U.pos){q.std=0;if(q.cart.length)continue;
+  if(q.stack.length){const t=q.stack[q.stack.length-1];if(t.ns||!fitsOn(sp,t))continue;q.std=Math.floor((q.hmax-stackH(q))/H+1e-9)}
+  else{const o=orient(sp,q,U);if(!o)continue;q.std=Math.floor((q.hmax-(opt.stdSk??8))/H+1e-9)}
+  U.std+=q.std}tot+=U.std}
+ return tot}
+// ---- RNG ----
+function rng(seed){return()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function shuffle(a,R){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(R()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+// ---- main ----
+function prepare(input){
+ const pal=[],ctn=[],bad=[];let id=0;
+ input.rows.forEach((r,ri)=>{
+  const cbmOnly=r.type==='cbm';
+  let pcs=Math.max(0,Math.round(+r.pcs||0));let fluid=false;const hb0=(r.hb||'').trim()||('Dòng '+(ri+1));
+  if(!pcs&&cbmOnly){if(+r.vol>0){fluid=true;pcs=Math.max(1,Math.round(+r.vol*100))}else{if((r.hb||'').trim())bad.push({row:ri,hb:hb0,n:0,why:'Carton theo CBM nhưng chưa nhập Vol'});return}}if(!pcs)return;
+  const L=cbmOnly?0:+r.L||0,W=cbmOnly?0:+r.W||0,H=cbmOnly?0:+r.H||0,hb=(r.hb||'').trim()||('Dòng '+(ri+1)),mb=(r.mb||'').trim();
+  const dims=L>0&&W>0&&H>0;const kg=(+r.kg||0)/pcs;const sk=r.skid===undefined||r.skid===''?8:Math.max(0,+r.skid||0);
+  const v=dims?L*W*H/1e6:(+r.vol||0)/pcs;
+  let type=r.type||'auto';if(type==='auto')type=dims&&Math.max(L,W)>=80?'pal':'ctn';if(type==='cbm')type='ctn';
+  if(type==='pal'){if(!dims){bad.push({row:ri,hb,n:pcs,why:'Pallet thiếu kích thước L×W×H'});return}
+   for(let k=0;k<pcs;k++)pal.push({id:id++,row:ri,hb,mb,L,W,H,kg,sk,ns:!!r.ns,kind:ri,grp:'HB:'+hb})}
+  else{if(!dims&&!(v>0)){bad.push({row:ri,hb,n:pcs,why:cbmOnly?'Carton theo CBM nhưng chưa nhập Vol':'Thiếu cả kích thước và Vol'});return}
+   ctn.push({row:ri,hb,mb,n:pcs,L,W,H,kg,v,sk,volOnly:!dims,fluid})}});
+ const keep=new Set();input.rows.forEach((r,ri)=>{if(!r.split&&(+r.pcs>0||(r.type==='cbm'&&+r.vol>0)))keep.add((r.hb||'').trim()||('Dòng '+(ri+1)))});
+ for(const x of pal)x.keep=keep.has(x.hb);for(const x of ctn)x.keep=keep.has(x.hb);
+ return {pal,ctn,bad,keep}}
+function plan(input){
+ const t0=Date.now();const opt=input.opt;MC.clear();
+ const {pal,ctn,bad}=prepare(input);
+ // slot from dominant footprint
+ const fc=new Map();for(const p of pal){const k=Math.max(p.L,p.W)+'x'+Math.min(p.L,p.W);fc.set(k,(fc.get(k)||0)+1)}
+ let slot=[120,100];
+ if(fc.size){const cands=[[120,100],...[...fc.keys()].map(k=>k.split('x').map(Number))];let bestS=null;
+  const base=input.ulds.find(u=>+u.qty>0);const bt=base?base.type:'Q6';
+  for(const c of cands){const U=mkULD({id:-1,type:bt,max:1e9},c,opt.clr);const ex=X-U.nx*U.sx,ey=U.Y-U.ny*U.sy;
+   const need=(a,b)=>{let n=1;while(n<=U.nx&&n*U.sx+ex<a)n++;let m=1;while(m<=U.ny&&m*U.sy+ey<b)m++;return (n>U.nx||m>U.ny)?99:n*m};
+   let cells=0;for(const p of pal)cells+=Math.min(need(p.L,p.W),need(p.W,p.L));
+   const sc=cells/(U.nx*U.ny);if(!bestS||sc<bestS.sc-1e-9)bestS={sc,c}}
+  slot=bestS.c}
+ const defs=[];let n=0;for(const u of input.ulds){const q=Math.max(0,Math.round(+u.qty||0));for(let k=0;k<q;k++)defs.push({id:n++,type:u.type,max:+u.max||CT[u.type].kg,lbl:CT[u.type].name+' '+(k+1)})}
+ const cvol={};const vt={};for(const d of defs){vt[d.type]=vt[d.type]??contourVol(CT[d.type],opt.clr);cvol[d.id]=vt[d.type]}
+ const isW2=t=>t==='W2'||t==='W2S';const hasW2=defs.some(d=>isW2(d.type));
+ for(const p of pal)p.w2=hasW2&&p.H>=120&&p.H+(p.sk||0)<=163-(opt.clr||0)+1e-9;
+ const gm=new Map();for(const p of pal){if(!gm.has(p.grp))gm.set(p.grp,{key:p.grp,keep:p.keep,pieces:[],vol:0,first:p.row});const g=gm.get(p.grp);g.pieces.push(p);g.vol+=p.L*p.W*p.H}
+ const groups=[...gm.values()];
+ const cgs=ctn.map(c=>({...c})).sort((a,b)=>b.n*b.v-a.n*a.v);
+ const R=rng(7);
+ const gOrders=[groups,[...groups].sort((a,b)=>b.vol-a.vol)];
+ const uOrders=[defs,[...defs].sort((a,b)=>CT[b.type].top-CT[a.type].top),[...defs].sort((a,b)=>CT[a.type].top-CT[b.type].top)];
+ let best=null,it=0;const budget=opt.budget||1200;
+ while(true){
+  const go=it<gOrders.length*uOrders.length?gOrders[it%gOrders.length]:shuffle(groups,R);
+  const uo=it<gOrders.length*uOrders.length?uOrders[Math.floor(it/gOrders.length)]:(R()<.5?uOrders[Math.floor(R()*3)]:shuffle(defs,R));
+  const res=runOnce(uo,go,cgs,opt,slot,cvol);it++;
+  if(!best||res.score<best.score)best=res;
+  if(Date.now()-t0>budget||(!groups.length&&it>2)||(groups.length<=1&&it>=6))break}
+ best.Us.sort((a,b)=>a.id-b.id);
+ best.defs=defs;best.slot=slot;best.bad=bad;best.iters=it;best.ms=Date.now()-t0;best.cvol=cvol;best.palTotal=pal.length;best.ctnTotal=ctn.reduce((s,c)=>s+(c.fluid?1:c.n),0);best.fluidN=ctn.filter(c=>c.fluid).length;
+ return best}
+function runOnce(defs,groups,cgs,opt,slot,cvol){
+ let Us=defs.map(d=>mkULD(d,slot,opt.clr));let mix=0;const unP=[];
+ const isW2=U=>U.type==='W2'||U.type==='W2S';const nW2=g=>g.pieces.filter(p=>p.w2).length;
+ const merge=(r,key)=>{for(const C of r.Us){const ix=Us.findIndex(U=>U.id===C.id);if(C.pos.some(p=>p.stack.some(q=>q.grp===key)))C.groups.add(key);Us[ix]=C}};
+ // W2 first: lô cao >=120 không chồng đôi được -> ưu tiên W2
+ const W2s=Us.filter(isW2);let rest=groups;
+ if(W2s.length){const pre=[];
+  for(const g of groups){if(g.keep||!nW2(g))continue;
+   const w=g.pieces.filter(p=>p.w2);const r=bestPack(Us.filter(isW2),w);merge(r,g.key);
+   const left=new Set(r.un.map(p=>p.id));pre.push({...g,pieces:g.pieces.filter(p=>!p.w2||left.has(p.id))})}
+  const done=new Map(pre.map(g=>[g.key,g]));
+  rest=groups.map(g=>done.get(g.key)||g).filter(g=>g.pieces.length);
+  rest=[...rest.filter(g=>g.keep&&nW2(g)===g.pieces.length),...rest.filter(g=>!(g.keep&&nW2(g)===g.pieces.length))]}
+ for(const g of rest){
+  let done=null;const fresh=Us.filter(U=>!U.groups.size).sort((a,b)=>(isW2(a)?1:0)-(isW2(b)?1:0));
+  const shared=Us.filter(U=>U.groups.size);
+  if(g.keep){const ft=[];const seen=new Set();for(const U of fresh)if(!seen.has(U.type)){seen.add(U.type);ft.push(U)}
+   const occ=U=>U.pos.filter(q=>q.stack.length).length;let bs=null;
+   for(const U of [...shared,...ft]){let r=bestPack([U],g.pieces),pen=0;if(r.un.length){r=bestPack([U],g.pieces,true);pen=500}if(r.un.length)continue;
+    const sc=pen+(U.groups.size?0:1000)+occ(r.Us[0])-occ(U)+(isW2(U)?(nW2(g)?-400*nW2(g):(U.groups.size?0:300)):0);if(!bs||sc<bs.sc){bs={sc};done=r}}}
+  if(!done)for(let n=shared.length?0:1;n<=fresh.length;n++){const C=[...shared,...fresh.slice(0,n)];let r=bestPack(C,g.pieces);if(r.un.length)r=bestPack(C,g.pieces,true);if(!r.un.length){done=r;break}}
+  if(!done)done=bestPack(Us,g.pieces,true);
+  merge(done,g.key);
+  unP.push(...done.un)}
+ const cr=placeCartons(Us,cgs.map(c=>({...c})),opt,cvol);
+ const std=countStd(Us,opt);
+ const used=Us.filter(U=>U.pos.some(q=>q.stack.length||q.cart.length)).length;
+ const unC=cr.un.reduce((s,c)=>s+c.n,0);
+ const split=new Map();const add=(x,id)=>{if(!x.keep)return;if(!split.has(x.hb))split.set(x.hb,new Set());split.get(x.hb).add(id)};
+ for(const U of Us)for(const q of U.pos){for(const s of q.stack)add(s,U.id);for(const c of q.cart)add(c,U.id)}
+ let sp=0;const brk=[];for(const [hb,s] of split)if(s.size>1){sp+=s.size-1;brk.push(hb)}
+ let inW2=0;for(const U of Us)if(isW2(U))for(const q of U.pos)for(const s of q.stack)if(s.w2)inW2++;
+ let tOver=0;for(const U of Us)if(U.tall>U.tcap)tOver+=U.tall-U.tcap;
+ const score=unP.length*1e6+unC*2e4+sp*5e4+used*1000-std*120-inW2*400+tOver*150;
+ return {Us,unP,unC:cr.un,mix:0,brk,std,used,inW2,score}}
+
+
+return {plan,CT,X,minCeil,stackH,fitsOn,gy};
+}
