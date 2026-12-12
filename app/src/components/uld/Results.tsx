@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { RollingText } from "@/components/uld/db";
 import { Box, Copy, Check, AlertCircle } from "lucide-react";
-import { elevSVG, topSVG, laneLimit, f1, f2, nf, planText, esc } from "@/lib/draw";
+import { deckItems, elevSVG, topSVG, laneLimit, f1, f2, nf, planText, esc } from "@/lib/draw";
 import { dimsOk, type State } from "@/lib/plan";
 import { cn } from "@/lib/utils";
 
 const Svg = ({ g, label }: { g: { vb: string; s: string }; label: string }) => <svg viewBox={g.vb} className="block h-auto w-full" role="img" aria-label={label} dangerouslySetInnerHTML={{ __html: g.s }} />;
 
 export function Summary({ r, std }: { r: any; std: number[] }) {
-  const placedP = r.Us.reduce((s: number, U: any) => s + U.pos.reduce((a: number, p: any) => a + p.stack.length, 0), 0);
+  const placedP = r.Us.reduce((s: number, U: any) => s + U.pos.reduce((a: number, p: any) => a + p.stack.length, 0) + deckItems(U).length, 0);
   const placedC = r.Us.reduce((s: number, U: any) => s + U.pos.reduce((a: number, p: any) => a + p.cart.reduce((b: number, c: any) => b + (c.fluid ? 0 : c.n), 0), 0), 0) + (r.fluidN || 0) - r.unC.filter((c: any) => c.fluid).length;
   const kg = r.Us.reduce((s: number, U: any) => s + U.kg, 0);
   const items: [string, string, string][] = [
@@ -62,10 +62,10 @@ export function UldCard({ U, i, col, std, onShow }: { U: any; i: number; col: (h
       </div>
       <div className="grid gap-3 md:grid-cols-[repeat(auto-fit,minmax(280px,1fr))]">
         <figure className="rounded-xl bg-sunken p-3"><figcaption className="label mb-1.5">Nhìn từ trên</figcaption><Svg g={topSVG(U, col)} label="Nhìn từ trên" /></figure>
-        {U.y0s.map((_: any, j: number) => <figure key={j} className="rounded-xl bg-sunken p-3"><figcaption className="label mb-1.5">Dãy {j + 1} · cao tối đa <span className="num">{f1(laneLimit(U, j))}</span></figcaption><Svg g={elevSVG(U, j, col, std)} label={`Hình chiếu dãy ${j + 1}`} /></figure>)}
+        {U.y0s.map((_: any, j: number) => <figure key={j} className="rounded-xl bg-sunken p-3"><figcaption className="label mb-1.5">Dãy {j + 1} · cao tối đa <span className="num">{f1(laneLimit(U, j))}</span>{(U.decks || []).filter((d: any) => d.j === j).map((d: any) => <span key={d.y0} className="text-acc"> · tầng xoay tới <span className="num">{f1(d.c)}</span></span>)}</figcaption><Svg g={elevSVG(U, j, col, std)} label={`Hình chiếu dãy ${j + 1}`} /></figure>)}
       </div>
       <p className="mt-3 text-[13px] text-mut">
-        Tải <b className={cn("num font-semibold", U.kg > U.max ? "text-pen" : "text-ink")}>{nf(U.kg)}</b> / <span className="num">{nf(U.max)}</span> kg · Contour <b className="num font-semibold text-ink">{f2(U.cap)}</b> CBM · Pallet <b className="num font-semibold text-ink">{f2(U.pv)}</b> · Carton <b className="num font-semibold text-ink">{f2(U.cv)}</b> · còn dư <b className="num font-semibold text-good">{f2(free)}</b> CBM · <b className="num font-semibold text-ink">{U.std}</b> chỗ kiện chuẩn
+        Tải <b className={cn("num font-semibold", U.kg > U.max ? "text-pen" : "text-ink")}>{nf(U.kg)}</b> / <span className="num">{nf(U.max)}</span> kg · Contour <b className="num font-semibold text-ink">{f2(U.cap)}</b> CBM · Pallet <b className="num font-semibold text-ink">{f2(U.pv)}</b> · Carton <b className="num font-semibold text-ink">{f2(U.cv)}</b> · còn dư <b className="num font-semibold text-good">{f2(free)}</b> CBM · <b className="num font-semibold text-ink">{U.std}</b> chỗ kiện chuẩn{(U.decks || []).map((d: any) => <span key={d.j + '-' + d.y0}> · Dãy {d.j + 1} có tầng xoay ngang <b className="num font-semibold text-ink">{d.slots.flat().length}</b> kiện (đặt {d.a}×{d.b}, cách mép {f1(d.y0)} cm, trần ở đó {f1(d.c)})</span>)}
       </p>
     </section>
   );
@@ -85,7 +85,7 @@ export function Tables({ r, S, colors }: { r: any; S: State; colors: Record<stri
       </section>
       <section className="card p-4"><h3 className="display mb-3 text-[17px] font-semibold">Số kiện theo HB</h3>
         <div className="overflow-x-auto"><table className="w-full min-w-[520px] text-[14px]"><thead><tr><th className={th}>HB</th><th className={th}>MB</th><th className={th + " text-right"}>Kiện</th><th className={th + " text-right"}>Đã xếp</th><th className={th}>Ở mâm</th></tr></thead>
-          <tbody>{[...hbm].map(([k, o]) => { let n = 0, cf = 0; const where: string[] = []; for (const U of r.Us) { let c = 0; for (const p of U.pos) { c += p.stack.filter((q: any) => q.hb === k).length; for (const ct of p.cart) if (ct.hb === k) { if (ct.fluid) cf += ct.cbm || 0; else c += ct.n; } } if (c || cf) { n += c; where.push(`${U.name} (${[c ? c : "", cf ? f2(cf) + " CBM" : ""].filter(Boolean).join(" + ")})`); } cf = 0; } if (r.Us.some((U: any) => U.pos.some((p: any) => p.cart.some((ct: any) => ct.hb === k && ct.fluid))) && !r.unC.some((u: any) => u.hb === k && u.fluid)) n += 1;
+          <tbody>{[...hbm].map(([k, o]) => { let n = 0, cf = 0; const where: string[] = []; for (const U of r.Us) { let c = 0; c += deckItems(U).filter((q: any) => q.hb === k).length; for (const p of U.pos) { c += p.stack.filter((q: any) => q.hb === k).length; for (const ct of p.cart) if (ct.hb === k) { if (ct.fluid) cf += ct.cbm || 0; else c += ct.n; } } if (c || cf) { n += c; where.push(`${U.name} (${[c ? c : "", cf ? f2(cf) + " CBM" : ""].filter(Boolean).join(" + ")})`); } cf = 0; } if (r.Us.some((U: any) => U.pos.some((p: any) => p.cart.some((ct: any) => ct.hb === k && ct.fluid))) && !r.unC.some((u: any) => u.hb === k && u.fluid)) n += 1;
             return <tr key={k} className="border-t border-line hover:bg-hover" title={o.dims.join(", ")}><td className="px-2 py-1.5 font-medium"><span className="mr-2 inline-block h-2 w-2 rounded-full align-[1px]" style={{ background: colors[k] }} />{k}</td><td className="px-2">{o.mb}</td><td className="px-2 text-right num">{o.n}</td><td className={cn("px-2 text-right num font-semibold", n === o.n ? "text-good" : "text-pen")}>{n}{n === o.n ? " ✓" : ""}</td><td className="px-2 text-[12.5px] text-mut">{where.join(", ")}</td></tr>; })}</tbody></table></div>
       </section>
       <section className="card p-4 xl:col-span-2">
