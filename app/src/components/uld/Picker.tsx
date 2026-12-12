@@ -37,7 +37,7 @@ export function UldPicker({ S, set }: P) {
         </div>
         <p className="mt-4 text-[13.5px] text-ink-2">{total ? <>Sẽ dùng <b className="num font-semibold text-ink">{total}</b> mâm: {chosen.map((t) => `${qty(t)} ${CT[t].name}`).join(" · ")}.</> : <span className="text-mut">Chưa chọn mâm nào. Bấm một loại rồi tăng số lượng.</span>}</p>
       </div>
-      <div className="card self-start p-5 lg:sticky lg:top-6">
+      <div className="card self-start p-5 lg:sticky lg:top-20">
         <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="display text-[24px] font-semibold leading-none">{T.name}</h3><span className="num text-[12.5px] text-mut">cao {T.top} · đế 318×{T.Y}</span></div>
         <svg viewBox={g.vb} className="my-4 w-full" role="img" aria-label={`Mặt cắt ${T.name}`} dangerouslySetInnerHTML={{ __html: g.s }} />
         <p className="text-[13px] text-ink-2">{T.desc} Hình trái là mặt cắt theo cạnh {T.Y}, hình phải theo cạnh 318.</p>
