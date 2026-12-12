@@ -139,7 +139,7 @@ export class Viewer {
       // free space left above whatever is on this position (footprint × height to the contour)
       const used = (p.stack.length ? p.stack.reduce((t: number, q: any) => t + q.H, sk0) : 0) + (p.cartH || 0);
       const fh = Math.round((p.hmax - used) * 10) / 10;
-      if (fh >= 10) {
+      if (fh >= 10 && !p.deck) {
         const fy = used + fh / 2, lvF = p.stack.length + p.cart.length, cbm = (a * b * fh) / 1e6;
         const info = `<b>Khoảng trống vị trí ${p.j + 1}-${p.i + 1}</b><br>${f1(a)}×${f1(b)}×${f1(fh)} cm · ${f2(cbm)} CBM`;
         const m = new THREE.Mesh(this.boxG, this.freeMat()); m.scale.set(a - 3, fh - 1.5, b - 3); m.position.set(cx, fy, cz);
@@ -149,6 +149,15 @@ export class Viewer {
         const t = this.label(`${f1(a)}×${f1(b)}×${f1(fh)}`); t.position.set(cx, fy, cz); t.userData = { free: 1, lab: 1, lv: lvF, ty: fy, delay: dl() + 0.25 }; this.grp.add(t);
       }
     });
+    // tầng xoay: upper row turned 90° to sit under the higher part of the contour
+    (U.decks || []).forEach((dk: any, di: number) => dk.slots.forEach((t: any[], k: number) => {
+      let y = dk.z; const cx = sx + dk.x0 + k * dk.a + dk.a / 2, cz = sz + dk.y0 + dk.b / 2;
+      const lv0 = 1 + Math.max(0, ...U.pos.filter((p: any) => p.j === dk.j).map((p: any) => p.stack.length));
+      t.forEach((q: any, L: number) => {
+        this.addBox(cx, y + q.H / 2, cz, dk.a - 0.6, q.H - 0.4, dk.b - 0.6, col(q.hb), lv0 + L, animate && !this.reduce ? 0.5 + di * 0.1 + k * 0.06 + L * 0.16 : 0,
+          `<b>${esc(q.hb)}</b>${q.mb ? " · " + esc(q.mb) : ""}<br>${q.L}×${q.W}×${f1(q.H)} cm · ${nf(q.kg)} kg<br>Tầng xoay trên dãy ${dk.j + 1}: đặt ngang ${dk.a}×${dk.b}, cách mép ${f1(dk.y0)} cm, trần ở đó ${f1(dk.c)}`);
+        y += q.H; });
+    }));
     this.applyToggles();
     this.t0 = performance.now(); this.animating = true;
     if (!this.reduce && animate) this.grp.children.forEach((m) => { if (m.userData.ty !== undefined) m.position.y = m.userData.ty + 70; });

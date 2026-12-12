@@ -21,10 +21,11 @@ export function prepare(r: any) {
     layout(U);
     U.pv = 0; U.cv = 0;
     for (const p of U.pos) { for (const q of p.stack) U.pv += (q.L * q.W * q.H) / 1e6; for (const c of p.cart) U.cv += c.cbm || 0; }
+    U.decks = U.decks || []; for (const q of deckItems(U)) U.pv += (q.L * q.W * q.H) / 1e6;
     U.cap = r.cvol[U.id];
-    U.hbs = [...new Set(U.pos.flatMap((p: any) => [...p.stack.map((q: any) => q.hb), ...p.cart.map((c: any) => c.hb)]))];
+    U.hbs = [...new Set([...U.pos.flatMap((p: any) => [...p.stack.map((q: any) => q.hb), ...p.cart.map((c: any) => c.hb)]), ...deckItems(U).map((q: any) => q.hb)])];
     U.mbs = [...new Set(U.pos.flatMap((p: any) => [...p.stack.map((q: any) => q.mb), ...p.cart.map((c: any) => c.mb)]).filter(Boolean))];
-    U.has = U.pos.some((p: any) => p.stack.length || p.cart.length);
+    U.has = U.pos.some((p: any) => p.stack.length || p.cart.length) || U.decks.length > 0;
   }
   return r;
 }
@@ -54,6 +55,8 @@ function layout(U: any) {
     p.ob = p.stack.length ? p.b : p.y1 - p.y0; p.oy = p.j < hy ? p.y0 : p.y1 - p.ob;
   }
 }
+export const deckItems = (U: any): any[] => (U.decks || []).flatMap((d: any) => d.slots.flat());
+export const deckTop = (d: any, t: any[]) => d.z + t.reduce((s: number, q: any) => s + q.H, 0);
 export const upX = (q: any, p: any) => (q.L <= p.oa + 2 && q.W <= p.ob + 2 ? q.L : q.W);
 export const laneLimit = (U: any, j: number) => Math.min(...U.pos.filter((p: any) => p.j === j && p.m === 1).map((p: any) => p.hmax));
 
@@ -79,8 +82,18 @@ export function elevSVG(U: any, j: number, col: (h: string) => string, std: numb
     const sw = p.stack.length ? Math.min(ba, sL <= ba + 2 ? sL : sW) : Math.min(cw, sL <= cw ? sL : sW);
     for (let k = 0; k < p.std; k++) { y -= sH; s += `<rect x="${bx + (ba - sw) / 2 + 1}" y="${y}" width="${sw - 2}" height="${sH}" fill="none" stroke="${MUT}" stroke-width="1.2" stroke-dasharray="5 4"/><text x="${bx + ba / 2}" y="${y + sH / 2 + 4}" text-anchor="middle" font-size="10" fill="${MUT}">kiện TC</text>`; }
     const used = stackH(p) + p.cartH;
-    if (p.stack.length || p.cart.length) s += `<text x="${bx + ba / 2}" y="${top - used - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="${INK}" class="mono">${f1(used)}</text>`;
-    if (j === p.j) s += `<text x="${bx + ba / 2}" y="${top + 16}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono">${p.j + 1}-${p.i + 1} · dư ${f1(p.hmax - used)}</text>`;
+    if ((p.stack.length || p.cart.length) && !p.deck) s += `<text x="${bx + ba / 2}" y="${top - used - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="${INK}" class="mono">${f1(used)}</text>`;
+    if (j === p.j) s += `<text x="${bx + ba / 2}" y="${top + 16}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono">${p.j + 1}-${p.i + 1} · ${p.deck ? "tầng xoay ↻" : "dư " + f1(p.hmax - used)}</text>`;
+  }
+  for (const d of U.decks || []) {
+    const ov = Math.min(y1, d.y0 + d.b) - Math.max(y0, d.y0); if (ov < 2) continue;
+    let pc = ""; const xa = d.x0, xb = d.x0 + d.a * d.slots.length;
+    for (let x = xa; x <= xb + 0.01; x += 2) { const c = E.minCeil(T, Math.min(x, xb), Math.min(x, xb), d.y0, d.y0 + d.b) - U.clr; pc += (x === xa ? "M" : "L") + Math.min(x, xb) + " " + (top - c); }
+    s += `<path d="${pc}" fill="none" stroke="${ACC}" stroke-width="1.1" stroke-dasharray="3 3"/>`;
+    d.slots.forEach((t: any[], k: number) => { let y = top - d.z; const x = d.x0 + k * d.a;
+      for (const q of t) { y -= q.H; s += box(x, y, d.a, q.H, col(q.hb), short(q.hb) + " ↻", f1(q.H), q.ns); }
+      s += `<text x="${x + d.a / 2}" y="${y - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="${INK}" class="mono">${f1(deckTop(d, t))}</text>`; });
+    s += `<text x="${xa - 3}" y="${top - d.c + 3.5}" text-anchor="end" font-size="9.5" fill="${ACC}" class="mono">↻ ${f1(d.c)}</text>`;
   }
   // height labels at this lane's real ceiling (highest and lowest point), on the same scale as every other lane
   let hi = 0, lo = 1e9; for (let x = 0; x <= X; x += 2) { const c = E.minCeil(T, x, x, y0, y1); hi = Math.max(hi, c); lo = Math.min(lo, c); }
@@ -108,6 +121,14 @@ export function topSVG(U: any, col: (h: string) => string) {
     const yy = y + h / 2 - ((lines.length - 1) * fs * 1.25) / 2 + fs / 3;
     lines.forEach(([t, b], k) => { s += `<text x="${x + w / 2}" y="${yy + k * fs * 1.25}" text-anchor="middle" font-size="${fs}" ${b === 1 ? 'font-weight="700"' : ""} fill="${c}">${esc(t)}</text>`; });
   }
+  for (const d of U.decks || []) d.slots.forEach((t: any[], k: number) => {
+    const x = d.x0 + k * d.a, y = d.y0, w = d.a, h = d.b;
+    s += `<rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" fill="${col(t[0].hb)}" fill-opacity=".92" stroke="${CARD}" stroke-width="2" stroke-dasharray="7 3" rx="2"/>`;
+    const fs = Math.max(7.5, Math.min(10, w / 10));
+    const ls = ["↻ tầng xoay", ...t.map((q: any) => short(q.hb) + " " + f1(q.H)), "= " + f1(deckTop(d, t)) + " / " + f1(d.c)];
+    const yy = y + h / 2 - ((ls.length - 1) * fs * 1.25) / 2 + fs / 3;
+    ls.forEach((l, i) => { s += `<text x="${x + w / 2}" y="${yy + i * fs * 1.25}" text-anchor="middle" font-size="${fs}" ${i === ls.length - 1 ? 'font-weight="700"' : ""} fill="#fff">${esc(l)}</text>`; });
+  });
   for (let j = 0; j < U.ny; j++) { const cy = U.y0s[j] + U.sy / 2; s += `<text x="-8" y="${cy}" text-anchor="middle" font-size="10" fill="${MUT}" transform="rotate(-90 -8 ${cy})">Dãy ${j + 1}</text>`; }
   s += `<text x="${X / 2}" y="${U.Y + 14}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono">318</text><text x="${X + 9}" y="${U.Y / 2}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono" transform="rotate(90 ${X + 9} ${U.Y / 2})">${U.Y}</text>`;
   return { vb: `-20 -6 ${X + 40} ${U.Y + 26}`, s };
@@ -132,6 +153,7 @@ export function planText(r: any) {
       const parts = (sk1 ? [`giá ${sk1}`] : []).concat(p.stack.map((q: any) => `${q.hb} ${f1(q.H)}`)).concat(p.cart.map((c: any) => (c.fluid ? `CTN ${c.hb} ${f2(c.cbm || 0)} CBM` : `CTN ${c.hb} x${c.n}`)));
       L.push(`  ${p.j + 1}-${p.i + 1}: ${parts.length ? parts.join(" + ") + " = " + f1(stackH(p) + p.cartH) : "trống"} / ${f1(p.hmax)}${p.std ? ` (+${p.std} TC)` : ""}`);
     }
+    for (const d of U.decks || []) L.push(`  Dãy ${d.j + 1} tầng xoay (đặt ngang ${d.a}×${d.b}, cách mép ${f1(d.y0)} cm): ${d.slots.map((t: any[]) => t.map((q: any) => `${q.hb} ${f1(q.H)}`).join(" + ") + " = " + f1(deckTop(d, t))).join(" | ")} / ${f1(d.c)}`);
   }
   return L.join("\n");
 }
