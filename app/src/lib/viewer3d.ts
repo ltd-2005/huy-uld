@@ -21,12 +21,12 @@ export class Viewer {
     this.ren.setPixelRatio(this.dpr);
     this.cam = new THREE.PerspectiveCamera(34, 1, 5, 6000);
     this.cam.position.set(-470, 400, 420);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8d99aa, 1.6));
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x9a978e, 1.6));
     const d1 = new THREE.DirectionalLight(0xffffff, 1.5); d1.position.set(260, 520, 340); this.scene.add(d1);
-    const d2 = new THREE.DirectionalLight(0xcfe0ff, 0.5); d2.position.set(-300, 200, -300); this.scene.add(d2);
+    const d2 = new THREE.DirectionalLight(0xffffff, 0.5); d2.position.set(-300, 200, -300); this.scene.add(d2);
     this.edgeG = new THREE.EdgesGeometry(this.boxG);
-    this.lineM = new THREE.LineBasicMaterial({ color: 0x0c1a2b, transparent: true, opacity: 0.3 });
-    this.hl = new THREE.LineSegments(this.edgeG, new THREE.LineBasicMaterial({ color: 0xffb020, depthTest: false, transparent: true }));
+    this.lineM = new THREE.LineBasicMaterial({ color: 0x26251f, transparent: true, opacity: 0.3 });
+    this.hl = new THREE.LineSegments(this.edgeG, new THREE.LineBasicMaterial({ color: 0xc8412b, depthTest: false, transparent: true }));
     this.hl.renderOrder = 9; this.hl.visible = false; this.scene.add(this.hl);
     this.scene.add(this.grp);
     this.ctl = new OrbitControls(this.cam, cvs);
@@ -90,14 +90,14 @@ export class Viewer {
     const M = new THREE.Matrix4();
     if (T.ax === "x") M.set(1, 0, 0, -X / 2, 0, 1, 0, 0, 0, 0, 1, -Y / 2, 0, 0, 0, 1); else M.set(0, 0, 1, -X / 2, 0, 1, 0, 0, 1, 0, 0, -Y / 2, 0, 0, 0, 1);
     g.applyMatrix4(M);
-    const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x6fa8e8, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide }));
-    const ed = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: this.dark ? 0x7fb6ff : 0x2a64b0, transparent: true, opacity: 0.6 }));
+    const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x2f4fb5, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide }));
+    const ed = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: this.dark ? 0x8fa6f2 : 0x2f4fb5, transparent: true, opacity: 0.6 }));
     mesh.userData = { own: 1, hull: 1 }; ed.userData = { own: 1, hull: 1 }; this.grp.add(mesh, ed);
   }
   show(U: any, o: Opts, animate = true) {
     this.U = U; this.o = o; this.clear();
     const Y = U.Y, sx = -X / 2, sz = -Y / 2;
-    const base = new THREE.Mesh(new THREE.BoxGeometry(X + 4, 5, Y + 4), new THREE.MeshStandardMaterial({ color: 0xb9c3cf, metalness: 0.6, roughness: 0.35 }));
+    const base = new THREE.Mesh(new THREE.BoxGeometry(X + 4, 5, Y + 4), new THREE.MeshStandardMaterial({ color: 0xd9d7d1, metalness: 0.1, roughness: 0.7 }));
     base.position.y = -2.5; base.userData = { own: 1 }; this.grp.add(base);
     this.hull(U);
     const [sL, sW, sH] = o.std; const col = o.col;
@@ -129,7 +129,7 @@ export class Viewer {
         const cwid = p.x1 - p.x0;
         const w = p.stack.length ? Math.min(a, sL <= a + 2 ? sL : sW) : Math.min(cwid, sL <= cwid ? sL : sW); const d = w === sL ? sW : sL;
         for (let k = 0; k < p.std; k++) {
-          const e = new THREE.LineSegments(this.edgeG, new THREE.LineDashedMaterial({ color: this.dark ? 0x9fb0c6 : 0x5a6b80, dashSize: 6, gapSize: 4 }));
+          const e = new THREE.LineSegments(this.edgeG, new THREE.LineDashedMaterial({ color: this.dark ? 0x8d897f : 0x8a877e, dashSize: 6, gapSize: 4 }));
           e.userData = { own: 1, std: 1, lv, ty: y + sH / 2, delay: dl() + 0.2 };
           e.scale.set(w - 2, sH - 1, d - 2); e.position.set(cx, y + sH / 2, cz); e.computeLineDistances(); this.grp.add(e); y += sH; lv++;
         }
