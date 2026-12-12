@@ -37,6 +37,17 @@ function layout(U: any) {
     cur = X;
     for (const p of ps.filter((p: any) => p.i >= half).sort((a: any, b: any) => b.i - a.i)) { const w = Math.max(p.x1 - p.x0, p.a || 0); cur -= w; p.dx = cur; p.dw = w; }
   }
+  // Close the leftover gap between the left and right columns: push the columns together and
+  // split the spare width evenly between the two outer edges (keeps the load centred).
+  // Moving toward the centre never lowers the ceiling of any contour (A1/A2 bevel at both ends).
+  const gapOf = (ps: any[]) => { const l = ps.filter((p: any) => p.i < half), r = ps.filter((p: any) => p.i >= half);
+    return Math.max(0, (r.length ? Math.min(...r.map((p: any) => p.dx)) : X) - (l.length ? Math.max(...l.map((p: any) => p.dx + p.dw)) : 0)); };
+  const span = U.pos.some((p: any) => p.m > 1);
+  const lanes = [...Array(U.ny).keys()].map((j) => U.pos.filter((p: any) => p.j === j || (span && j > p.j && j < p.j + p.m)));
+  const gAll = Math.min(...lanes.map(gapOf));
+  lanes.forEach((ps, j) => { const g = span ? gAll : gapOf(ps); if (g < 0.5) return;
+    for (const p of U.pos.filter((p: any) => p.j === j)) { const hasL = ps.some((q: any) => q.i < half), hasR = ps.some((q: any) => q.i >= half);
+      const sh = hasL && hasR ? g / 2 : 0; p.dx += p.i < half ? sh : -sh; } });
   for (const p of U.pos) {
     const a = p.stack.length ? p.a : p.x1 - p.x0;
     p.ox = p.i < half ? p.dx : p.dx + p.dw - a; p.oa = a;
