@@ -33,14 +33,21 @@ export function Warnings({ r }: { r: any }) {
   const w: string[] = [];
   if (!r.Us.length) w.push("Chưa chọn mâm nào.");
   for (const b of r.bad) w.push(`${b.hb}${b.n ? ` (${b.n} kiện)` : ""}: ${b.why}.`);
-  const ug: Record<string, { n: number; p: any }> = {};
-  for (const p of r.unP) { const k = `${p.hb} ${p.L}×${p.W}×${p.H}`; ug[k] = ug[k] || { n: 0, p }; ug[k].n++; }
-  const maxH = Math.max(0, ...r.Us.flatMap((U: any) => U.pos.map((p: any) => p.hmax)));
-  for (const k in ug) { const { n, p } = ug[k]; w.push(`Chưa xếp được ${n} pallet ${k}${p.H > maxH ? ` (cao hơn giới hạn contour ${f1(maxH)})` : " (hết chỗ hoặc vượt tải)"}.`); }
-  for (const c of r.unC) w.push(`Chưa xếp được ${c.fluid ? f2(c.n * c.v) + " CBM" : c.n + " carton"} ${c.hb} (không còn đủ CBM hoặc chiều cao).`);
   if (r.brk && r.brk.length) w.push(`HB không được tách nhưng không vừa một mâm nên phải chia ra nhiều mâm: ${r.brk.join(", ")}.`);
-  if (!w.length) return null;
-  return <div className="rise mt-4 rounded-xl bg-pen-soft px-4 py-3 text-[13.5px] text-pen"><div className="mb-1 flex items-center gap-2 font-semibold"><AlertCircle size={15} />Cần chú ý</div><ul className="ml-6 list-disc space-y-0.5">{w.map((x, i) => <li key={i}>{x}</li>)}</ul></div>;
+  const why: any[] = r.why || [];
+  if (!w.length && !why.length) return null;
+  const tag: Record<string, [string, string]> = { kg: ["Thiếu tải", "bg-pen text-white"], space: ["Thiếu chỗ", "bg-ink text-bg"], mix: ["Lệch mâm", "border border-pen text-pen"] };
+  return (
+    <div className="rise mt-4 rounded-xl bg-pen-soft px-4 py-3 text-[13.5px] text-pen">
+      <div className="mb-1.5 flex items-center gap-2 font-semibold"><AlertCircle size={15} />Cần chú ý</div>
+      {why.length > 0 && <ul className="mb-1 space-y-2.5">{why.map((x, i) => (
+        <li key={i} className="rounded-lg bg-surface/70 px-3 py-2 text-ink">
+          <div className="flex flex-wrap items-center gap-1.5 font-medium">{x.title}{[...new Set(x.R.map((y: any) => y.k))].map((k: any) => <span key={k} className={cn("rounded-full px-2 py-[1px] text-[11px] font-semibold", tag[k][1])}>{tag[k][0]}</span>)}</div>
+          <ul className="mt-1 ml-5 list-disc space-y-0.5 text-[13px] text-ink-2">{x.R.map((y: any, k: number) => <li key={k}>{y.t}</li>)}</ul>
+        </li>))}</ul>}
+      {w.length > 0 && <ul className="ml-6 list-disc space-y-0.5">{w.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+    </div>
+  );
 }
 export function UldCard({ U, i, col, std, onShow }: { U: any; i: number; col: (h: string) => string; std: number[]; onShow: (i: number) => void }) {
   const free = U.cap - U.pv - U.cv;

@@ -71,8 +71,12 @@ export function elevSVG(U: any, j: number, col: (h: string) => string, std: numb
     if (p.stack.length || p.cart.length) s += `<text x="${bx + ba / 2}" y="${top - used - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="${INK}" class="mono">${f1(used)}</text>`;
     if (j === p.j) s += `<text x="${bx + ba / 2}" y="${top + 16}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono">${p.j + 1}-${p.i + 1} · dư ${f1(p.hmax - used)}</text>`;
   }
-  s += `<text x="-6" y="4" text-anchor="end" font-size="10" fill="${MUT}" class="mono">${T.top}</text>`;
-  return { vb: `-30 -20 ${X + 44} ${top + 46}`, s };
+  // height labels at this lane's real ceiling (highest and lowest point), on the same scale as every other lane
+  let hi = 0, lo = 1e9; for (let x = 0; x <= X; x += 2) { const c = E.minCeil(T, x, x, y0, y1); hi = Math.max(hi, c); lo = Math.min(lo, c); }
+  const tick = (h: number) => `<line x1="-5" y1="${top - h}" x2="0" y2="${top - h}" stroke="${MUT}"/><text x="-8" y="${top - h + 3.5}" text-anchor="end" font-size="10" fill="${MUT}" class="mono">${f1(h)}</text>`;
+  s += tick(hi); if (hi - lo >= 14) s += tick(lo);
+  s += `<text x="-8" y="${top + 3.5}" text-anchor="end" font-size="10" fill="${MUT}" class="mono">0</text>`;
+  return { vb: `-34 -20 ${X + 48} ${top + 46}`, s };
 }
 export function topSVG(U: any, col: (h: string) => string) {
   const T = U.T;
