@@ -1,14 +1,18 @@
 import { Fragment, useState } from "react";
 import { Plus, X as XIcon, ClipboardPaste, RotateCcw, ChevronDown } from "lucide-react";
-import { blank, parse, dimsOk, rowKind, type State, type Row } from "@/lib/plan";
+import { blank, parse, num as toNum, dimsOk, rowKind, type State, type Row } from "@/lib/plan";
 import { f2, nf } from "@/lib/draw";
 import { Tick, ConfirmButton } from "@/components/uld/db";
 import { cn } from "@/lib/utils";
 
+// table columns in paste order: a block copied from Excel fills rightwards and downwards from the cell it is pasted into
+const COLS: (keyof Row)[] = ["hb", "mb", "pcs", "kg", "vol", "L", "W", "H"];
+const DIMS = /^(\d+(?:[.,]\d+)?)\s*[x×*]\s*(\d+(?:[.,]\d+)?)\s*[x×*]\s*(\d+(?:[.,]\d+)?)$/i;
+
 type P = { S: State; set: (f: (s: State) => State) => void; onDemo: () => void };
 
 export function RowsEditor({ S, set, onDemo }: P) {
-  const [paste, setPaste] = useState(""); const [msg, setMsg] = useState(""); const [open, setOpen] = useState(false); const [ex, setEx] = useState<number | null>(null);
+  const [paste, setPaste] = useState(""); const [msg, setMsg] = useState(""); const [open, setOpen] = useState(false); const [ex, setEx] = useState<number | null>(null); const [pasted, setPasted] = useState("");
   const upd = (i: number, k: keyof Row, v: any) => set((s) => { const rows = s.rows.slice(); rows[i] = { ...rows[i], [k]: v }; return { ...s, rows }; });
   let pcs = 0, kg = 0, vol = 0, np = 0, nc = 0;
   for (const r of S.rows) { const n = +r.pcs || 0; pcs += n; kg += +r.kg || 0; const dv = r.type !== "cbm" && dimsOk(r) ? (r.L * r.W * r.H * n) / 1e6 : 0; vol += +r.vol || dv; if (rowKind(r) === "pal") np += n; else nc += n; }
@@ -18,9 +22,38 @@ export function RowsEditor({ S, set, onDemo }: P) {
     setMsg(`Đã thêm ${rs.length} dòng.`); setPaste("");
   };
   const num = (r: Row, i: number, k: keyof Row, w: string, ph?: string, off?: boolean, need?: boolean) => (
-    <td className={cn("px-1 py-1", w)}><input className={cn("tbl-in", off && "opacity-40", need && "need")} type="number" step="any" min="0" value={off ? "" : (r[k] as any)} disabled={off} placeholder={off ? "–" : ph} aria-label={String(k)} onChange={(e) => upd(i, k, e.target.value)} /></td>
+    <td className={cn("px-1 py-1", w)}><input {...cell(i, k)} className={cn("tbl-in", off && "opacity-40", need && "need")} type="number" step="any" min="0" value={off ? "" : (r[k] as any)} disabled={off} placeholder={off ? "–" : ph} aria-label={String(k)} onChange={(e) => upd(i, k, e.target.value)} /></td>
   );
   const th = "label px-1 pb-2 pt-3 font-semibold";
+  const pasteAt = (i: number, col: keyof Row, e: React.ClipboardEvent<HTMLInputElement>) => {
+    const t = e.clipboardData.getData("text").replace(/\r/g, "").replace(/\n+$/, "");
+    if (!/[\n\t]/.test(t)) return; // one value: let the input take it as usual
+    e.preventDefault();
+    const lines = t.split("\n"); const c0 = COLS.indexOf(col);
+    set((s) => {
+      const rows = s.rows.slice();
+      lines.forEach((ln, k) => {
+        while (rows.length <= i + k) rows.push(blank());
+        const r: any = { ...rows[i + k] }; let c = c0;
+        for (const raw of ln.split("\t")) {
+          if (c >= COLS.length) break; const v = raw.trim(); const key = COLS[c]; const m = v.match(DIMS);
+          if (m && c <= COLS.indexOf("L")) { c = Math.max(c, COLS.indexOf("L")); [r.L, r.W, r.H] = [toNum(m[1]), toNum(m[2]), toNum(m[3])]; c += 3; continue; }
+          if (key === "hb" || key === "mb") r[key] = v; else { const n = toNum(v); r[key] = n === null ? "" : n; }
+          c++;
+        }
+        rows[i + k] = r;
+      });
+      return { ...s, rows };
+    });
+    setPasted(`Đã dán ${lines.length} dòng từ ô ${String(col).toUpperCase()} dòng ${i + 1}.`);
+  };
+  // Enter moves down the same column, like Excel; a new row is added at the bottom
+  const enterDown = (i: number, col: keyof Row, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return; e.preventDefault();
+    if (i + 1 >= S.rows.length) set((s) => ({ ...s, rows: [...s.rows, blank()] }));
+    requestAnimationFrame(() => (document.querySelector(`[data-cell="${i + 1}-${String(col)}"]`) as HTMLInputElement | null)?.focus());
+  };
+  const cell = (i: number, col: keyof Row) => ({ "data-cell": `${i}-${String(col)}`, onPaste: (e: React.ClipboardEvent<HTMLInputElement>) => pasteAt(i, col, e), onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => enterDown(i, col, e) });
   const setSplit = (i: number, v: boolean) => { const hb = S.rows[i].hb.trim(); set((s) => ({ ...s, rows: s.rows.map((x, k) => (k === i || (hb && x.hb.trim() === hb) ? { ...x, split: v } : x)) })); };
   const setAll = (k: "skid" | "split", v: any) => set((s) => ({ ...s, rows: s.rows.map((x) => ({ ...x, [k]: v })) }));
   const TYPE_L: Record<string, string> = { auto: "Tự động", pal: "Pallet", ctn: "Carton", cbm: "CTN theo CBM" };
@@ -47,6 +80,7 @@ export function RowsEditor({ S, set, onDemo }: P) {
           <div className="mt-2 flex flex-wrap items-center gap-2"><button className="btn btn-primary" onClick={() => doPaste(false)}>Thêm vào bảng</button><button className="btn btn-line" onClick={() => doPaste(true)}>Thay cả bảng</button><span className="text-[12.5px] text-mut">{msg}</span></div>
         </div>
       )}
+      <p className="mb-2 text-[13.5px] text-ink-2">Nhập theo cột: copy một hoặc nhiều cột trong Excel, bấm vào ô đầu tiên cần điền rồi dán (Ctrl+V); bảng tự thêm dòng. Enter để xuống ô dưới.{pasted && <span className="ml-2 font-medium text-good">{pasted}</span>}</p>
       <div className="card overflow-x-auto px-3">
         <table className="w-full min-w-[880px] text-[14px]">
           <thead><tr className="border-b border-line text-left">
@@ -57,8 +91,8 @@ export function RowsEditor({ S, set, onDemo }: P) {
             {S.rows.map((r, i) => { const sm = optSummary(r); const on = ex === i; return (<Fragment key={i}>
               <tr className={cn("group border-b border-line hover:bg-hover/50", on && "border-b-0 bg-hover/50")}>
                 <td className="num px-1 text-right text-[12px] text-mut">{i + 1}</td>
-                <td className="sticky left-0 z-[1] bg-surface px-1 py-1"><input className="tbl-in font-medium" value={r.hb} aria-label="HB" placeholder="HB" onChange={(e) => upd(i, "hb", e.target.value)} /></td>
-                <td className="w-[84px] px-1 py-1"><input className="tbl-in" value={r.mb} aria-label="MB" onChange={(e) => upd(i, "mb", e.target.value)} /></td>
+                <td className="sticky left-0 z-[1] bg-surface px-1 py-1"><input {...cell(i, "hb")} className="tbl-in font-medium" value={r.hb} aria-label="HB" placeholder="HB" onChange={(e) => upd(i, "hb", e.target.value)} /></td>
+                <td className="w-[84px] px-1 py-1"><input {...cell(i, "mb")} className="tbl-in" value={r.mb} aria-label="MB" onChange={(e) => upd(i, "mb", e.target.value)} /></td>
                 {num(r, i, "pcs", "w-[68px]")}{num(r, i, "kg", "w-[92px]")}
                 {num(r, i, "vol", "w-[88px]", r.type === "cbm" ? "nhập CBM" : dimsOk(r) ? f2((r.L * r.W * r.H * (+r.pcs || 0)) / 1e6) : "", false, r.type === "cbm" && !(+r.vol > 0))}
                 {num(r, i, "L", "w-[72px]", "", r.type === "cbm")}{num(r, i, "W", "w-[72px]", "", r.type === "cbm")}{num(r, i, "H", "w-[72px]", "", r.type === "cbm")}

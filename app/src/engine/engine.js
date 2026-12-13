@@ -162,18 +162,24 @@ function bestPack(Us,pieces,over){
  return best}
 // ---- cartons ----
 function topDims(pos){if(pos.stack.length){const t=pos.stack[pos.stack.length-1];return [Math.min(t.L,pos.a||t.L),Math.min(t.W,pos.b||t.W),t]}return [pos.x1-pos.x0,pos.y1-pos.y0,null]}
+// cartons may be turned any way up (pallets never are): try each side as the height
+function cartOri(g){const d=[g.L,g.W,g.H];const o=[[d[0],d[1],d[2]],[d[0],d[2],d[1]],[d[1],d[2],d[0]]];return o.filter((x,i)=>o.findIndex(y=>y[2]===x[2]&&((y[0]===x[0]&&y[1]===x[1])||(y[0]===x[1]&&y[1]===x[0])))===i)}
+function cartPer(A,B,a,b){return Math.max(Math.floor(A/a)*Math.floor(B/b),Math.floor(A/b)*Math.floor(B/a))}
+function cartFree(pos,g){const empty=!pos.stack.length&&!pos.cart.length;return pos.hmax-stackH(pos)-pos.cartH-(empty?g.sk||0:0)}
 function cartCap(pos,g,eff){
  if(pos.deck)return 0;
  const [A,B,t]=topDims(pos);if(t&&t.ns)return 0;
- const empty=!pos.stack.length&&!pos.cart.length;const free=pos.hmax-stackH(pos)-pos.cartH-(empty?g.sk||0:0);if(free<=0)return 0;
+ const free=cartFree(pos,g);if(free<=0)return 0;
  if(g.volOnly)return Math.floor(A*B*free*eff/1e6/g.v+1e-9);
- const per=Math.max(Math.floor(A/g.L)*Math.floor(B/g.W),Math.floor(A/g.W)*Math.floor(B/g.L));
- return per*Math.floor(free/g.H+1e-9)}
+ let best=0;for(const [a,b,h] of cartOri(g))best=Math.max(best,cartPer(A,B,a,b)*Math.floor(free/h+1e-9));return best}
 function cartPut(pos,g,n,eff){
- const [A,B]=topDims(pos);let h;const sk=!pos.stack.length&&!pos.cart.length?(g.sk||0):0;
+ const [A,B]=topDims(pos);let h;const sk=!pos.stack.length&&!pos.cart.length?(g.sk||0):0;let ori=[g.L,g.W,g.H];
  if(g.volOnly)h=n*g.v*1e6/(A*B*eff);
- else{const per=Math.max(Math.floor(A/g.L)*Math.floor(B/g.W),Math.floor(A/g.W)*Math.floor(B/g.L));h=Math.ceil(n/per)*g.H}
- pos.cart.push({hb:g.hb,mb:g.mb,keep:g.keep,fluid:g.fluid,n,h:r1(h),sk,L:g.L,W:g.W,H:g.H,volOnly:g.volOnly});pos.cartH=r1(pos.cartH+h+sk)}
+ else{const free=cartFree(pos,g);let bh=1e9;
+  // the way up that holds n cartons in the least height, within the free height
+  for(const o of cartOri(g)){const per=cartPer(A,B,o[0],o[1]);if(!per)continue;const hh=Math.ceil(n/per)*o[2];if(hh<=free+1e-6&&hh<bh){bh=hh;ori=o}}
+  if(bh===1e9){const per=Math.max(1,cartPer(A,B,g.L,g.W));bh=Math.ceil(n/per)*g.H}h=bh}
+ pos.cart.push({hb:g.hb,mb:g.mb,keep:g.keep,fluid:g.fluid,n,h:r1(h),sk,L:ori[0],W:ori[1],H:ori[2],volOnly:g.volOnly});pos.cartH=r1(pos.cartH+h+sk)}
 function freeCBM(U,cv){let used=0;for(const q of U.pos){for(const s of q.stack)used+=s.L*s.W*s.H/1e6;for(const k of q.cart)used+=k.cbm}return cv-used}
 function placeCartons(Us,cgs,opt,cvol){
  const eff=opt.eff/100,un=[];let mix=0;
@@ -308,7 +314,7 @@ function diagnose(best,defs,opt){
   const kgN=g.kg>0?Us.reduce((s,U)=>s+Math.floor(room(U)/g.kg+1e-9),0):n;
   const unit=x=>g.fluid?r1(x*g.v*100)/100+' CBM':x+' carton';
   if(kgN<n)R.push({k:'kg',t:`Thiếu tải: phần còn lại nặng ${kgf(n*g.kg)} kg, nhưng tải dư chỉ có ${roomList()} (đủ cho ${unit(Math.min(kgN,n))}).`});
-  if(cap<n)R.push({k:'space',t:`Thiếu chỗ: dù không tính tải, chỉ còn chỗ cho ${unit(cap)}`+(g.volOnly?` (đã tính hệ số xếp ${opt.eff}%)`:` (mỗi lớp cao ${g.H} cm)`)+`, cần ${unit(n)}.`});
+  if(cap<n)R.push({k:'space',t:`Thiếu chỗ: dù không tính tải, chỉ còn chỗ cho ${unit(cap)}`+(g.volOnly?` (đã tính hệ số xếp ${opt.eff}%)`:` (đã thử xoay carton mọi chiều)`)+`, cần ${unit(n)}.`});
   if(!R.length)R.push({k:'mix',t:`Còn chỗ và còn tải nhưng không cùng một mâm (${roomList()}).`});
   out.push({kind:'ctn',hb:g.hb,n,title,R})}
  return out}
