@@ -145,7 +145,7 @@ export function Tables({ r, S, colors }: { r: any; S: State; colors: Record<stri
     </div>
   );
 }
-/** Switch between the 3-4 different mixes the engine kept (different leftovers or different stacking). */
+/** Switch between the mixes the engine kept: all as good as plan 1 (same leftovers), different stacking. */
 export function Plans({ plans, cur, onPick }: { plans: any[]; cur: any; onPick: (p: any) => void }) {
   const left = (r: any) => {
     const m = new Map<string, number>();
@@ -154,9 +154,12 @@ export function Plans({ plans, cur, onPick }: { plans: any[]; cur: any; onPick: 
     for (const c of r.unC || []) out.push(c.fluid ? `${f2(c.n * c.v)} CBM ${c.hb}` : `${c.n} carton ${c.hb}`);
     return out;
   };
+  const stacks = (r: any) => { const m = new Map<string, number>(); for (const U of r.Us) for (const q of U.pos) if (q.stack.length) { const k = U.type + ":" + q.stack.map((z: any) => z.hb + ":" + z.H).join("+"); m.set(k, (m.get(k) || 0) + 1); } return m; };
+  const base = stacks(plans[0]);
+  const diff = (r: any) => { let d = 0; for (const [k, n] of stacks(r)) d += Math.max(0, n - (base.get(k) || 0)); return d; };
   return (
     <div className="mb-4">
-      <p className="label mb-2">{plans.length} phương án mix, bấm để xem từng cách</p>
+      <p className="label mb-2">{plans.length} phương án mix tốt ngang nhau, khác cách chồng; bấm để xem từng cách</p>
       <div role="radiogroup" aria-label="Phương án" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         {plans.map((r, i) => {
           const on = r === cur, l = left(r), nP = r.palTotal - (r.unP || []).length;
@@ -167,7 +170,7 @@ export function Plans({ plans, cur, onPick }: { plans: any[]; cur: any; onPick: 
                 <span className="text-[15px] font-semibold text-ink">Phương án {i + 1}{i === 0 ? " · tốt nhất" : ""}</span>
                 <span className="num text-[13px] text-ink-2">{nP}/{r.palTotal} pallet</span>
               </span>
-              <span className="mt-1 block text-[13.5px] leading-snug text-ink-2">{l.length ? <>Thừa: {l.join(", ")}</> : "Xếp đủ hết"}</span>
+              <span className="mt-1 block text-[13.5px] leading-snug text-ink-2">{l.length ? <>Thừa: {l.join(", ")}</> : "Xếp đủ hết"}{i > 0 ? ` · đổi ${diff(r)} chồng so với PA 1` : ""}</span>
             </button>);
         })}
       </div>
