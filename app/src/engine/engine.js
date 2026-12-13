@@ -25,7 +25,7 @@ const gx=(U,i)=>i<Math.ceil(U.nx/2)?i*U.sx:X-(U.nx-i)*U.sx;
 const gy=(U,j)=>j<Math.ceil(U.ny/2)?j*U.sy:U.Y-(U.ny-j)*U.sy;
 function mkPos(U,i,j,n,m){
  const x0=gx(U,i),x1=gx(U,i+n-1)+U.sx,y0=gy(U,j),y1=gy(U,j+m-1)+U.sy;
- return {i,j,n,m,x0,x1,y0,y1,hmax:Math.floor((minCeil(U.T,x0,x1,y0,y1)-U.clr)*10)/10,stack:[],ex:0,ey:0,a:0,b:0,cart:[],cartH:0,std:0}}
+ return {i,j,n,m,x0,x1,y0,y1,hmax:Math.floor((minCeil(U.T,x0,x1,y0,y1)-U.clr)*10)/10,stack:[],ex:0,ey:0,a:0,b:0,cart:[],side:[],cartH:0,std:0}}
 function mkULD(def,slot,clr){
  const T=CT[def.type],Y=T.Y;let b=null;
  for(const [sx,sy] of [[slot[0],slot[1]],[slot[1],slot[0]]]){const nx=Math.floor(X/sx),ny=Math.floor(Y/sy);
@@ -35,7 +35,7 @@ function mkULD(def,slot,clr){
   lane:Array(b.ny).fill(X-b.nx*b.sx),col:Array(b.nx).fill(Y-b.ny*b.sy)};
  for(let j=0;j<b.ny;j++)for(let i=0;i<b.nx;i++)U.pos.push(mkPos(U,i,j,1,1));
  return U}
-function cloneU(U){return {...U,groups:new Set(U.groups),lane:[...U.lane],col:[...U.col],pos:U.pos.map(p=>({...p,stack:[...p.stack],cart:p.cart.map(c=>({...c}))})),decks:(U.decks||[]).map(d=>({...d,slots:d.slots.map(t=>[...t])}))}}
+function cloneU(U){return {...U,groups:new Set(U.groups),lane:[...U.lane],col:[...U.col],pos:U.pos.map(p=>({...p,stack:[...p.stack],cart:p.cart.map(c=>({...c})),side:(p.side||[]).map(c=>({...c}))})),decks:(U.decks||[]).map(d=>({...d,slots:d.slots.map(t=>[...t])}))}}
 const fitsOn=(u,l,t=2)=>(u.L<=l.L+t&&u.W<=l.W+t)||(u.W<=l.L+t&&u.L<=l.W+t);
 function orient(p,pos,U){
  const w=pos.x1-pos.x0,d=pos.y1-pos.y0;let best=null;
@@ -166,12 +166,38 @@ function topDims(pos){if(pos.stack.length){const t=pos.stack[pos.stack.length-1]
 function cartOri(g){const d=[g.L,g.W,g.H];const o=[[d[0],d[1],d[2]],[d[0],d[2],d[1]],[d[1],d[2],d[0]]];return o.filter((x,i)=>o.findIndex(y=>y[2]===x[2]&&((y[0]===x[0]&&y[1]===x[1])||(y[0]===x[1]&&y[1]===x[0])))===i)}
 function cartPer(A,B,a,b){return Math.max(Math.floor(A/a)*Math.floor(B/b),Math.floor(A/b)*Math.floor(B/a))}
 function cartFree(pos,g){const empty=!pos.stack.length&&!pos.cart.length;return pos.hmax-stackH(pos)-pos.cartH-(empty?g.sk||0:0)}
-function cartCap(pos,g,eff){
+// Gaps beside a smaller piece on top of a bigger one: the strips of the lower piece's top that the upper
+// piece (centred, as drawn) leaves free. Up to 4 per level; a top-level strip reaches the ceiling.
+function sideStrips(pos){
+ if(pos.deck||pos.stack.length<2)return [];
+ const A0=pos.a||(pos.x1-pos.x0),B0=pos.b||(pos.y1-pos.y0),out=[];
+ let SA=A0,SB=B0,z=pos.stack[0].sk||0;
+ pos.stack.forEach((q,k)=>{
+  if(k===0){z+=q.H;return}
+  const ua=q.L<=A0+2&&q.W<=B0+2?q.L:q.W,ub=ua===q.L?q.W:q.L,low=pos.stack[k-1];
+  const h=k===pos.stack.length-1?pos.hmax-z:q.H;
+  if(!low.ns&&h>0){const w=(SA-ua)/2,d=(SB-ub)/2;
+   if(w>=1)for(const sg of [-1,1])out.push({id:k+':x'+sg,dx:sg*(SA/2-w/2),dy:0,w,d:SB,z,h});
+   if(d>=1)for(const sg of [-1,1])out.push({id:k+':y'+sg,dx:0,dy:sg*(SB/2-d/2),w:Math.min(ua,SA),d,z,h})}
+  SA=Math.min(ua,SA);SB=Math.min(ub,SB);z+=q.H});
+ const used=new Set((pos.side||[]).map(c=>c.sid));
+ return out.filter(t=>!used.has(t.id))}
+function stripFit(t,g){let best=null;for(const o of cartOri(g)){const per=cartPer(t.w,t.d,o[0],o[1]),lay=Math.floor(t.h/o[2]+1e-9),c=per*lay;if(c>0&&(!best||c>best.c||(c===best.c&&o[2]<best.o[2])))best={c,per,o}}return best}
+function sideCap(pos,g){if(g.volOnly||g.fluid)return 0;let c=0;for(const t of sideStrips(pos)){const f=stripFit(t,g);if(f)c+=f.c}return c}
+function topCap(pos,g,eff){
  if(pos.deck)return 0;
  const [A,B,t]=topDims(pos);if(t&&t.ns)return 0;
  const free=cartFree(pos,g);if(free<=0)return 0;
  if(g.volOnly)return Math.floor(A*B*free*eff/1e6/g.v+1e-9);
  let best=0;for(const [a,b,h] of cartOri(g))best=Math.max(best,cartPer(A,B,a,b)*Math.floor(free/h+1e-9));return best}
+function cartCap(pos,g,eff){return topCap(pos,g,eff)+sideCap(pos,g)}
+/** put n cartons on a position: side gaps first (otherwise wasted), then the top of the stack */
+function cartPutAll(pos,g,n,eff){
+ let left=n;
+ if(!g.volOnly&&!g.fluid){const ts=sideStrips(pos).map(t=>[t,stripFit(t,g)]).filter(x=>x[1]).sort((a,b)=>b[1].c-a[1].c);
+  for(const [t,f] of ts){if(left<=0)break;const k=Math.min(left,f.c);
+   (pos.side||(pos.side=[])).push({sid:t.id,hb:g.hb,mb:g.mb,keep:g.keep,n:k,L:f.o[0],W:f.o[1],H:f.o[2],per:f.per,dx:t.dx,dy:t.dy,w:t.w,d:t.d,z:t.z,cbm:k*g.v});left-=k}}
+ if(left>0){cartPut(pos,g,left,eff);pos.cart[pos.cart.length-1].cbm=left*g.v}}
 function cartPut(pos,g,n,eff){
  const [A,B]=topDims(pos);let h;const sk=!pos.stack.length&&!pos.cart.length?(g.sk||0):0;let ori=[g.L,g.W,g.H];
  if(g.volOnly)h=n*g.v*1e6/(A*B*eff);
@@ -180,19 +206,19 @@ function cartPut(pos,g,n,eff){
   for(const o of cartOri(g)){const per=cartPer(A,B,o[0],o[1]);if(!per)continue;const hh=Math.ceil(n/per)*o[2];if(hh<=free+1e-6&&hh<bh){bh=hh;ori=o}}
   if(bh===1e9){const per=Math.max(1,cartPer(A,B,g.L,g.W));bh=Math.ceil(n/per)*g.H}h=bh}
  pos.cart.push({hb:g.hb,mb:g.mb,keep:g.keep,fluid:g.fluid,n,h:r1(h),sk,L:ori[0],W:ori[1],H:ori[2],volOnly:g.volOnly});pos.cartH=r1(pos.cartH+h+sk)}
-function freeCBM(U,cv){let used=0;for(const q of U.pos){for(const s of q.stack)used+=s.L*s.W*s.H/1e6;for(const k of q.cart)used+=k.cbm}return cv-used}
+function freeCBM(U,cv){let used=0;for(const q of U.pos){for(const s of q.stack)used+=s.L*s.W*s.H/1e6;for(const k of q.cart)used+=k.cbm;for(const k of q.side||[])used+=k.cbm}return cv-used}
 function placeCartons(Us,cgs,opt,cvol){
  const eff=opt.eff/100,un=[];let mix=0;
  for(const g of cgs){
   let left=g.n;
-  const has=U=>U.pos.some(q=>q.stack.some(s=>s.hb===g.hb)||q.cart.some(c=>c.hb===g.hb));
+  const has=U=>U.pos.some(q=>q.stack.some(s=>s.hb===g.hb)||q.cart.some(c=>c.hb===g.hb)||(q.side||[]).some(c=>c.hb===g.hb));
   const ok=U=>true;
   const fr=U=>freeCBM(U,cvol[U.id]);
   const tiers=[Us.filter(U=>has(U)&&ok(U)),Us.filter(U=>!has(U)&&U.groups.size&&ok(U)).sort((a,b)=>fr(b)-fr(a)),Us.filter(U=>!U.groups.size),Us.filter(U=>!ok(U))];
   const order=[...new Set(tiers.flat())];
   const posOrder=U=>U.pos.filter(q=>q.stack.length).sort((a,b)=>(a.hmax-stackH(a)-a.cartH)-(b.hmax-stackH(b)-b.cartH)).concat(U.pos.filter(q=>!q.stack.length));
   const capU=U=>{let c=0;for(const q of U.pos)c+=cartCap(q,g,eff);const w=g.kg>0?Math.floor((U.max-U.kg)/g.kg+1e-9):1e9;return Math.min(c,w)};
-  const fill=(U,want)=>{let put=0;for(const q of posOrder(U)){if(put>=want)break;const w=g.kg>0?Math.floor((U.max-U.kg)/g.kg+1e-9):1e9;const c=Math.min(cartCap(q,g,eff),want-put,w);if(c>0){cartPut(q,g,c,eff);q.cart[q.cart.length-1].cbm=c*g.v;U.kg+=c*g.kg;put+=c}}
+  const fill=(U,want)=>{let put=0;for(const q of posOrder(U)){if(put>=want)break;const w=g.kg>0?Math.floor((U.max-U.kg)/g.kg+1e-9):1e9;const c=Math.min(cartCap(q,g,eff),want-put,w);if(c>0){cartPutAll(q,g,c,eff);U.kg+=c*g.kg;put+=c}}
    if(put)U.groups.add('C:'+g.hb);return put};
   const near=[...new Set([...tiers[0],...tiers[1]])];
   const nearCap=near.reduce((s,U)=>s+capU(U),0);
