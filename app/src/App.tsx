@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Loader2, ArrowRight, ArrowLeft, ClipboardList, Boxes, Sparkles, Moon, Sun, LayoutGrid, Box, Rows3, ListChecks, RotateCw } from "lucide-react";
-import { load, save, runPlan, DEMO, type State } from "@/lib/plan";
+import { Loader2, ArrowRight, ArrowLeft, ClipboardList, Boxes, PackageCheck, Calculator, Moon, Sun, LayoutGrid, Box, Rows3, ListChecks, RotateCw } from "lucide-react";
+import { load, save, runPlan, DEMO, CT, type State } from "@/lib/plan";
 import { prepare, PAL } from "@/lib/draw";
 import { installSmoothWheel, scrollToSection, ms as msd } from "@/lib/motion";
 import { RowsEditor } from "@/components/uld/Inputs";
 import { UldPicker } from "@/components/uld/Picker";
 import { Viewer3D } from "@/components/uld/Viewer";
-import { Summary, Warnings, UldCard, Tables } from "@/components/uld/Results";
+import { Summary, Warnings, UldCard, Tables, Verdict } from "@/components/uld/Results";
 import { Segmented, Section } from "@/components/uld/db";
 import { cn } from "@/lib/utils";
 
@@ -84,19 +84,20 @@ export default function App() {
   const showU = (i: number) => { setCur(i); jump("mo-phong"); };
   const demo = () => set((s) => ({ ...s, rows: JSON.parse(JSON.stringify(DEMO)), ulds: [{ type: "MDNH", qty: 5, max: 2100 }] }));
   const propose = async () => { setStep(3); top(); await run(S); };
+  // the type the user leans on most is the one to add when the plan comes up short
+  const addType = S.ulds.filter((u) => +u.qty > 0).sort((a, b) => +b.qty - +a.qty)[0]?.type;
+  const addOne = async () => { if (!addType) return; const n: State = { ...S, ulds: S.ulds.map((u) => (u.type === addType ? { ...u, qty: +u.qty + 1 } : u)) }; set(() => n); await run(n); };
   const nRows = S.rows.filter((r) => (r.hb || "").trim() && (+r.pcs > 0 || (r.type === "cbm" && +r.vol > 0))).length;
   const nUld = S.ulds.reduce((a, u) => a + (+u.qty || 0), 0);
 
-  const placedP = R ? R.Us.reduce((s: number, U: any) => s + U.pos.reduce((a: number, p: any) => a + p.stack.length, 0), 0) : 0;
   const head: Record<number, { eyebrow: string; title: string; lede: ReactNode; actions: ReactNode }> = {
     1: { eyebrow: "Bước 1 / 3", title: "Điền hàng", lede: "Mỗi dòng một HB với số kiện, cân nặng và kích thước. Dán thẳng từ Excel cũng được.",
       actions: <button className="btn btn-primary btn-lg" onClick={() => go(2)} disabled={!nRows}>Tiếp: chọn mâm<ArrowRight /></button> },
     2: { eyebrow: "Bước 2 / 3", title: "Chọn mâm", lede: "Bấm vào một loại mâm để xem hình dạng contour, rồi điền số lượng và tải tối đa.",
       actions: <><button className="btn btn-ghost" onClick={() => go(1)}><ArrowLeft />Hàng</button>
-        <button className="btn btn-primary btn-lg" onClick={propose} disabled={busy || !nUld || !nRows}>{busy ? <Loader2 className="animate-spin" /> : <Sparkles />}Đề xuất phương án</button></> },
+        <button className="btn btn-primary btn-lg" onClick={propose} disabled={busy || !nUld || !nRows}>{busy ? <Loader2 className="animate-spin" /> : <Calculator />}Đề xuất phương án</button></> },
     3: { eyebrow: "Bước 3 / 3", title: "Phương án xếp",
-      lede: busy ? "Đang thử các cách xếp…" : R ? <>{stale && <span className="text-pen">Dữ liệu đã đổi, bấm Tính lại để cập nhật. </span>}
-        <b className="num font-semibold text-ink">{R.used}</b> trên {R.Us.length} mâm có hàng · <b className={cn("num font-semibold", placedP < R.palTotal ? "text-pen" : "text-ink")}>{placedP}/{R.palTotal}</b> pallet · còn <b className="num font-semibold text-good">{R.std}</b> chỗ kiện chuẩn. <span className="text-mut">{iters}</span></> : "",
+      lede: busy ? "Đang thử các cách xếp…" : R ? <>{stale && <span className="font-medium text-pen">Dữ liệu đã đổi, bấm Tính lại để cập nhật. </span>}<span className="text-mut">{iters}</span></> : "",
       actions: <><button className="btn btn-line" onClick={() => go(1)}>Sửa hàng</button><button className="btn btn-line" onClick={() => go(2)}>Sửa mâm</button>
         <button className="btn btn-primary" onClick={propose} disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <RotateCw />}Tính lại</button></> },
   };
@@ -109,7 +110,7 @@ export default function App() {
         <div className="mx-auto flex max-w-[1560px] items-center gap-3 px-4 py-2 md:gap-5 md:px-8">
           <Logo />
           <nav className="hidden items-center gap-1 md:flex" aria-label="Các bước">
-            {([[1, "Điền hàng", ClipboardList], [2, "Chọn mâm", Boxes], [3, "Đề xuất", Sparkles]] as [number, string, any][]).map(([n, l, I], k) =>
+            {([[1, "Điền hàng", ClipboardList], [2, "Chọn mâm", Boxes], [3, "Đề xuất", PackageCheck]] as [number, string, any][]).map(([n, l, I], k) =>
               <NavItem key={n} active={step === n} icon={I} label={l} meta={stepMeta[k]} onClick={() => (n === 3 ? (R ? go(3) : propose()) : go(n))} />)}
           </nav>
           <div className="md:hidden"><Segmented label="Các bước" value={step} onChange={(n: number) => (n === 3 ? (R ? go(3) : propose()) : go(n))} options={[[1, "Hàng"], [2, "Mâm"], [3, "Đề xuất"]]} /></div>
@@ -137,7 +138,7 @@ export default function App() {
           {step === 2 && <div key="s2" className="rise"><UldPicker S={S} set={set} /></div>}
           {step === 3 && (busy && !R ? <div className="flex items-center gap-2 py-16 text-mut"><Loader2 className="animate-spin" size={18} />Đang thử các cách xếp…</div> : R && (
             <div className={cn("transition-opacity", busy && "opacity-50")} aria-busy={busy}>
-              <Section id="tong-quan" title="Tổng quan"><Summary r={R} std={S.opt.std} /><Warnings r={R} /></Section>
+              <Verdict r={R} busy={busy} onAdd={addType ? addOne : undefined} addLabel={addType ? `Thêm 1 ${CT[addType].name} và tính lại` : ""} /><Section id="tong-quan" title="Tổng quan"><Summary r={R} std={S.opt.std} /><Warnings r={R} /></Section>
               <Section id="mo-phong" title="Mô phỏng 3D" meta={R.Us[cur]?.name}><Viewer3D r={R} cur={cur} setCur={setCur} col={col} std={S.opt.std} colors={colors} /></Section>
               <Section id="tung-mam" title="Từng mâm" meta={`${R.used} có hàng`}>
                 <div className="space-y-4">{R.Us.map((U: any, i: number) => <UldCard key={U.id + "-" + R.ms} U={U} i={i} col={col} std={S.opt.std} onShow={showU} />)}</div>

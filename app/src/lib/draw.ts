@@ -4,7 +4,12 @@ export const esc = (s: any) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&"
 export const f1 = (v: number) => String(Math.round(v * 10) / 10);
 export const f2 = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
 export const nf = (v: number) => Math.round(v).toLocaleString("vi-VN");
-export const PAL = ["#039BE5", "#F4511E", "#33B679", "#8E24AA", "#F6BF26", "#3F51B5", "#E67C73", "#0B8043", "#7986CB", "#D50000", "#616161"];
+// HB colours: neighbours in the list differ in hue and lightness so stacks side by side stay apart
+export const PAL = ["#1F6FB2", "#C2410C", "#2B7A3B", "#862E9C", "#F2B705", "#0B7285", "#C2255C", "#7B4F2C", "#A9E34B", "#FF8787", "#74C0FC", "#495057"];
+const lum = (h: string) => { const m = /^#?([0-9a-f]{6})$/i.exec(h); if (!m) return 0; const n = parseInt(m[1], 16);
+  return [16, 8, 0].map((sh) => { const v = ((n >> sh) & 255) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0); };
+/** label colour on an HB fill: white or near-black, whichever reads better */
+export const onFill = (c: string) => (1.05 / (lum(c) + 0.05) >= (lum(c) + 0.05) / 0.0617 ? "#fff" : "#1b1a17");
 export const stackH = (p: any) => p.stack.reduce((s: number, q: any) => s + q.H, p.stack.length ? p.stack[0].sk || 0 : 0);
 const SKID = "#9a6b3f";
 const skidSvg = (x: number, y: number, w: number, h: number) => h > 0 ? `<rect x="${x + 3}" y="${y}" width="${w - 6}" height="${h}" fill="${SKID}"/><line x1="${x + 3}" y1="${y + h / 2}" x2="${x + w - 3}" y2="${y + h / 2}" stroke="#6e4a29" stroke-width=".8"/>` : "";
@@ -61,10 +66,11 @@ export const upX = (q: any, p: any) => (q.L <= p.oa + 2 && q.W <= p.ob + 2 ? q.L
 export const laneLimit = (U: any, j: number) => Math.min(...U.pos.filter((p: any) => p.j === j && p.m === 1).map((p: any) => p.hmax));
 
 function box(x: number, y: number, w: number, h: number, c: string, l: string, hh: string, ns: boolean) {
+  const t = onFill(c);
   let s = `<rect x="${x + 1}" y="${y}" width="${w - 2}" height="${h}" fill="${c}" stroke="${CARD}" stroke-width="1.2"/>`;
-  if (ns) s += `<line x1="${x + 4}" y1="${y + 4}" x2="${x + w - 4}" y2="${y + 4}" stroke="#fff" stroke-width="2"/>`;
-  if (h >= 32) s += `<text x="${x + w / 2}" y="${y + h / 2 - 2}" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">${esc(l)}</text><text x="${x + w / 2}" y="${y + h / 2 + 12}" text-anchor="middle" font-size="10.5" fill="#fff" class="mono">${hh}</text>`;
-  else s += `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" font-size="9.5" font-weight="600" fill="#fff">${esc(l)} · ${hh}</text>`;
+  if (ns) s += `<line x1="${x + 4}" y1="${y + 4}" x2="${x + w - 4}" y2="${y + 4}" stroke="${t}" stroke-width="2"/>`;
+  if (h >= 32) s += `<text x="${x + w / 2}" y="${y + h / 2 - 2}" text-anchor="middle" font-size="11" font-weight="600" fill="${t}">${esc(l)}</text><text x="${x + w / 2}" y="${y + h / 2 + 12}" text-anchor="middle" font-size="10.5" fill="${t}" class="mono">${hh}</text>`;
+  else s += `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" font-size="9.5" font-weight="600" fill="${t}">${esc(l)} · ${hh}</text>`;
   return s;
 }
 export function elevSVG(U: any, j: number, col: (h: string) => string, std: number[]) {
@@ -117,7 +123,7 @@ export function topSVG(U: any, col: (h: string) => string) {
     if (has) s += `<rect x="${x + 1}" y="${y + 1}" width="${w - 2}" height="${h - 2}" fill="${col(p.stack[0].hb)}" rx="2"/>`;
     else s += `<rect x="${x + 1}" y="${y + 1}" width="${w - 2}" height="${h - 2}" fill="none" stroke="${MUT}" stroke-dasharray="${p.std ? "5 4" : "2 4"}" stroke-width="1.2" rx="2"/>`;
     if (!has && p.cart.length) s += `<rect x="${x + 1}" y="${y + 1}" width="${w - 2}" height="${h - 2}" fill="${col(p.cart[0].hb)}" fill-opacity=".3"/>`;
-    const fs = Math.max(7.5, Math.min(10.5, (h - 8) / (lines.length + 1), w / 9)); const c = has ? "#fff" : MUT;
+    const fs = Math.max(7.5, Math.min(10.5, (h - 8) / (lines.length + 1), w / 9)); const c = has ? onFill(col(p.stack[0].hb)) : MUT;
     const yy = y + h / 2 - ((lines.length - 1) * fs * 1.25) / 2 + fs / 3;
     lines.forEach(([t, b], k) => { s += `<text x="${x + w / 2}" y="${yy + k * fs * 1.25}" text-anchor="middle" font-size="${fs}" ${b === 1 ? 'font-weight="700"' : ""} fill="${c}">${esc(t)}</text>`; });
   }
@@ -127,7 +133,8 @@ export function topSVG(U: any, col: (h: string) => string) {
     const fs = Math.max(7.5, Math.min(10, w / 10));
     const ls = ["↻ tầng xoay", ...t.map((q: any) => short(q.hb) + " " + f1(q.H)), "= " + f1(deckTop(d, t)) + " / " + f1(d.c)];
     const yy = y + h / 2 - ((ls.length - 1) * fs * 1.25) / 2 + fs / 3;
-    ls.forEach((l, i) => { s += `<text x="${x + w / 2}" y="${yy + i * fs * 1.25}" text-anchor="middle" font-size="${fs}" ${i === ls.length - 1 ? 'font-weight="700"' : ""} fill="#fff">${esc(l)}</text>`; });
+    const tc = onFill(col(t[0].hb));
+    ls.forEach((l, i) => { s += `<text x="${x + w / 2}" y="${yy + i * fs * 1.25}" text-anchor="middle" font-size="${fs}" ${i === ls.length - 1 ? 'font-weight="700"' : ""} fill="${tc}">${esc(l)}</text>`; });
   });
   for (let j = 0; j < U.ny; j++) { const cy = U.y0s[j] + U.sy / 2; s += `<text x="-8" y="${cy}" text-anchor="middle" font-size="10" fill="${MUT}" transform="rotate(-90 -8 ${cy})">Dãy ${j + 1}</text>`; }
   s += `<text x="${X / 2}" y="${U.Y + 14}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono">318</text><text x="${X + 9}" y="${U.Y / 2}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono" transform="rotate(90 ${X + 9} ${U.Y / 2})">${U.Y}</text>`;
@@ -142,7 +149,7 @@ export function sectionSVG(T: any, clr: number) {
   };
   const s = sec(T.Y, (y) => T.c(159, y), 0) + sec(X, (x) => T.c(x, T.Y - 1), T.Y + 40) +
     `<text x="${T.Y / 2}" y="${H + 16}" text-anchor="middle" font-size="11" fill="${MUT}">cạnh ${T.Y}</text><text x="${T.Y + 40 + X / 2}" y="${H + 16}" text-anchor="middle" font-size="11" fill="${MUT}">cạnh 318</text><text x="-4" y="4" text-anchor="end" font-size="11" fill="${MUT}" class="mono">${T.top}</text>`;
-  return { vb: `-26 -16 ${T.Y + X + 60} ${H + 44}`, s };
+  return { vb: `-30 -16 ${T.Y + X + 84} ${H + 44}`, s };
 }
 export function planText(r: any) {
   const L: string[] = [];
