@@ -21,31 +21,30 @@ function minCeil(T,x0,x1,y0,y1){
  for(let x=x0;;x+=sx){const xx=Math.min(x,x1);for(let y=y0;;y+=sy){const yy=Math.min(y,y1);const v=T.c(xx,yy);if(v<m)m=v;if(yy>=y1)break}if(xx>=x1)break}
  MC.set(key,m);return m}
 function contourVol(T,clr){let v=0;for(let x=1;x<X;x+=2)for(let y=1;y<T.Y;y+=2)v+=Math.max(0,T.c(x,y)-clr)*4;return v/1e6}
-const gx=(U,i)=>i<Math.ceil(U.nx/2)?i*U.sx:X-(U.nx-i)*U.sx;
-const gy=(U,j)=>j<Math.ceil(U.ny/2)?j*U.sy:U.Y-(U.ny-j)*U.sy;
-function mkPos(U,i,j,n,m){
- const x0=gx(U,i),x1=gx(U,i+n-1)+U.sx,y0=gy(U,j),y1=gy(U,j+m-1)+U.sy;
- return {i,j,n,m,x0,x1,y0,y1,hmax:Math.floor((minCeil(U.T,x0,x1,y0,y1)-U.clr)*10)/10,stack:[],ex:0,ey:0,a:0,b:0,cart:[],side:[],cartH:0,std:0}}
+// ===== Mặt sàn tự do (thay cho lưới ô cố định) =====
+// Gốc rễ lỗi cũ: mâm bị chia sẵn thành 6 ô 120×100, mọi pallet phải nằm trong ô. Chỗ trống ngoài ô
+// (cạnh kiện quá khổ, dải dư của dãy, phần ô thừa khi kiện nhỏ) thì pallet không nhìn thấy, chỉ carton dùng được.
+// Giờ mỗi chồng (cột) có đúng đế của kiện dưới cùng, đặt vào bất kỳ chỗ sàn còn trống nào (hình chữ nhật trống
+// lớn nhất, kiểu maximal rectangles), trần tính theo đúng chỗ đặt trên contour.
+const gy=()=>0;
+function mkPos(U,x0,y0,a,b){
+ return {i:0,j:0,n:1,m:1,x0,x1:x0+a,y0,y1:y0+b,a,b,hmax:Math.floor((minCeil(U.T,x0,x0+a,y0,y0+b)-U.clr)*10)/10,stack:[],ex:0,ey:0,cart:[],side:[],cartH:0,std:0}}
 function mkULD(def,slot,clr){
- const T=CT[def.type],Y=T.Y;let b=null;
- for(const [sx,sy] of [[slot[0],slot[1]],[slot[1],slot[0]]]){const nx=Math.floor(X/sx),ny=Math.floor(Y/sy);
-  if(!b||nx*ny>b.nx*b.ny||(nx*ny===b.nx*b.ny&&ny>b.ny))b={sx,sy,nx,ny}}
- if(!b.nx||!b.ny)b={sx:X,sy:Y,nx:1,ny:1};
- const U={decks:[],tall:0,tcap:def.type==='Q7'||def.type==='Q7T'?3:1e9,id:def.id,type:def.type,T,max:def.max,...b,Y,clr,kg:0,groups:new Set(),excl:null,pos:[],
-  lane:Array(b.ny).fill(X-b.nx*b.sx),col:Array(b.nx).fill(Y-b.ny*b.sy)};
- for(let j=0;j<b.ny;j++)for(let i=0;i<b.nx;i++)U.pos.push(mkPos(U,i,j,1,1));
- return U}
-function cloneU(U){return {...U,groups:new Set(U.groups),lane:[...U.lane],col:[...U.col],pos:U.pos.map(p=>({...p,stack:[...p.stack],cart:p.cart.map(c=>({...c})),side:(p.side||[]).map(c=>({...c})),...(p.rooms?{rooms:p.rooms.map(r=>({...r}))}:{})})),decks:(U.decks||[]).map(d=>({...d,slots:d.slots.map(t=>[...t])}))}}
+ const T=CT[def.type],Y=T.Y;
+ return {decks:[],tall:0,tcap:def.type==='Q7'||def.type==='Q7T'?3:1e9,id:def.id,type:def.type,T,max:def.max,Y,clr,kg:0,groups:new Set(),excl:null,pos:[],rows:[]}}
+function cloneU(U){return {...U,groups:new Set(U.groups),pos:U.pos.map(p=>({...p,stack:[...p.stack],cart:p.cart.map(c=>({...c})),side:(p.side||[]).map(c=>({...c})),...(p.rooms?{rooms:p.rooms.map(r=>({...r}))}:{})})),decks:(U.decks||[]).map(d=>({...d,slots:d.slots.map(t=>[...t])})),rows:(U.rows||[]).map(r=>({...r}))}}
 const fitsOn=(u,l,t=2)=>(u.L<=l.L+t&&u.W<=l.W+t)||(u.W<=l.L+t&&u.L<=l.W+t);
-function orient(p,pos,U){
- const w=pos.x1-pos.x0,d=pos.y1-pos.y0;let best=null;
- for(const [a,b] of [[p.L,p.W],[p.W,p.L]]){
-  const ex=Math.max(0,a-w),ey=Math.max(0,b-d);let ok=true;
-  if(ex>0)for(let j=pos.j;j<pos.j+pos.m;j++)if(U.lane[j]+pos.ex<ex-1e-9)ok=false;
-  if(ey>0)for(let i=pos.i;i<pos.i+pos.n;i++)if(U.col[i]+pos.ey<ey-1e-9)ok=false;
-  if(ok&&(!best||ex+ey<best.ex+best.ey))best={a,b,ex,ey}}
- return best}
+const occupied=q=>q.stack.length>0||q.cart.length>0||(q.side&&q.side.length>0);
+const inside=(f,g)=>g.x0<=f.x0+1e-6&&g.x1>=f.x1-1e-6&&g.y0<=f.y0+1e-6&&g.y1>=f.y1-1e-6;
+/** bớt hình r khỏi danh sách hình trống F (giữ các hình trống lớn nhất, bỏ hình nằm gọn trong hình khác) */
+function cutRects(F,r){const out=[];
+ for(const f of F){if(r.x0>=f.x1-1e-6||r.x1<=f.x0+1e-6||r.y0>=f.y1-1e-6||r.y1<=f.y0+1e-6){out.push(f);continue}
+  if(r.x0>f.x0+1e-6)out.push({x0:f.x0,x1:r.x0,y0:f.y0,y1:f.y1});if(r.x1<f.x1-1e-6)out.push({x0:r.x1,x1:f.x1,y0:f.y0,y1:f.y1});
+  if(r.y0>f.y0+1e-6)out.push({x0:f.x0,x1:f.x1,y0:f.y0,y1:r.y0});if(r.y1<f.y1-1e-6)out.push({x0:f.x0,x1:f.x1,y0:r.y1,y1:f.y1})}
+ return out.filter((f,i)=>f.x1-f.x0>=1&&f.y1-f.y0>=1&&!out.some((g,k)=>k!==i&&inside(f,g)&&(k<i?true:!inside(g,f))))}
+function freeRects(U){let F=[{x0:0,x1:X,y0:0,y1:U.Y}];for(const q of U.pos)if(occupied(q))F=cutRects(F,q);return F}
 let CAPOFF=false;const isTall=p=>p.H>=120;const nTall=a=>{let n=0;for(const p of a)if(isTall(p))n++;return n};
+const baseFits=(p,pos)=>(p.L<=pos.a+1e-6&&p.W<=pos.b+1e-6)||(p.W<=pos.a+1e-6&&p.L<=pos.b+1e-6);
 function arrange(arr,pos,U,addKg){
  if(U.kg+addKg>U.max+1e-6)return null;
  if(!CAPOFF&&U.tall-nTall(pos.stack)+nTall(arr)>U.tcap)return null;
@@ -53,90 +52,139 @@ function arrange(arr,pos,U,addKg){
  const s=arr.filter(p=>!p.ns).sort((a,b)=>b.L*b.W-a.L*a.W||b.kg-a.kg||b.H-a.H).concat(ns);
  let h=s[0].sk||0;for(const p of s)h+=p.H;if(h>pos.hmax+1e-6)return null;
  for(let k=1;k<s.length;k++)if(!fitsOn(s[k],s[k-1]))return null;
- const o=orient(s[0],pos,U);if(!o)return null;
- return {s,o,h}}
-function commit(pos,U,r,addKg){
- U.tall+=nTall(r.s)-nTall(pos.stack);
- for(let j=pos.j;j<pos.j+pos.m;j++)U.lane[j]+=pos.ex-r.o.ex;
- for(let i=pos.i;i<pos.i+pos.n;i++)U.col[i]+=pos.ey-r.o.ey;
- pos.ex=r.o.ex;pos.ey=r.o.ey;pos.a=r.o.a;pos.b=r.o.b;pos.stack=r.s;U.kg+=addKg}
+ // mọi kiện trong chồng nằm gọn trong đế của chồng (không chìa sang chồng bên cạnh)
+ for(const p of s)if(!baseFits(p,pos))return null;
+ return {s,h}}
+function commit(pos,U,r,addKg){U.tall+=nTall(r.s)-nTall(pos.stack);
+ // chiều đặt của từng kiện bên trên: nằm gọn trong đế chồng (ghi rõ để hình vẽ đặt đúng chiều)
+ pos.stack=r.s.map((p,k)=>{if(!k)return p;const rot=!(p.L<=pos.a+1e-6&&p.W<=pos.b+1e-6);return p.rot===rot?p:{...p,rot}});U.kg+=addKg;delete pos.rooms}
 const stackH=p=>p.stack.reduce((s,q)=>s+q.H,p.stack.length?(p.stack[0].sk||0):0);
-function fillPos(U,pos,kinds,deep){
- if(pos.deck)return;const st=pos.stack;if(st.length&&st[st.length-1].ns)return;
- const ks=kinds.filter(k=>k.list.length);if(!ks.length)return;
+/** cách chồng thêm tốt nhất lên chồng st (cao nhất, ít kiện nhất); cnt0/kg0: phần đã lấy sẵn */
+function bestFill(U,pos,kinds,deep,st,cnt0,kg0){
+ const ks=kinds.filter(k=>k.list.length);if(!ks.length)return null;
+ const left=(k,cnt)=>k.list.length-(cnt.get(k)||0);
  let best=null;
  const greedy=(cur,cnt,kg)=>{let again=true;
-  while(again){again=false;for(const k of ks){if(k.list.length-(cnt.get(k)||0)<=0)continue;
+  while(again){again=false;for(const k of ks){if(left(k,cnt)<=0)continue;
    if(arrange([...cur,k.rep],pos,U,kg+k.rep.kg)){cur=[...cur,k.rep];cnt.set(k,(cnt.get(k)||0)+1);kg+=k.rep.kg;again=true;break}}}
   return {cur,cnt,kg}};
  const consider=res=>{let h=0;for(const p of res.cur)h+=p.H;const n=res.cur.length;
   if(!best||h>best.h+1e-6||(Math.abs(h-best.h)<1e-6&&n<best.n))best={...res,h,n}};
- for(const a of ks){
-  if(!arrange([...st,a.rep],pos,U,a.rep.kg))continue;
-  if(deep)for(const b of ks){if(b.list.length-(b===a?1:0)<=0)continue;
-   if(!arrange([...st,a.rep,b.rep],pos,U,a.rep.kg+b.rep.kg))continue;
-   const c2=new Map([[a,1]]);c2.set(b,(c2.get(b)||0)+1);consider(greedy([...st,a.rep,b.rep],c2,a.rep.kg+b.rep.kg))}
-  consider(greedy([...st,a.rep],new Map([[a,1]]),a.rep.kg))}
- if(!best)return;
+ for(const a of ks){if(left(a,cnt0)<=0)continue;
+  if(!arrange([...st,a.rep],pos,U,kg0+a.rep.kg))continue;
+  const c1=new Map(cnt0);c1.set(a,(c1.get(a)||0)+1);
+  if(deep)for(const b of ks){if(left(b,c1)<=0)continue;
+   if(!arrange([...st,a.rep,b.rep],pos,U,kg0+a.rep.kg+b.rep.kg))continue;
+   const c2=new Map(c1);c2.set(b,(c2.get(b)||0)+1);consider(greedy([...st,a.rep,b.rep],c2,kg0+a.rep.kg+b.rep.kg))}
+  consider(greedy([...st,a.rep],new Map(c1),kg0+a.rep.kg))}
+ return best}
+function takeFill(U,pos,kinds,st,cnt){
  const real=[...st];let kg=0;
- for(const [k,c] of best.cnt)for(let t=0;t<c;t++){const p=k.list.pop();real.push(p);kg+=p.kg}
- const r=arrange(real,pos,U,kg);if(r)commit(pos,U,r,kg);
- else{for(const p of real.slice(st.length))kinds.find(k=>k.rep.kind===p.kind).list.push(p)}}
-function cellFits(p,U){const ex=X-U.nx*U.sx,ey=U.Y-U.ny*U.sy;
- return (p.L<=U.sx+ex&&p.W<=U.sy+ey)||(p.W<=U.sx+ex&&p.L<=U.sy+ey)}
-function placeBlock(Us,p){
- let best=null;
- for(const U of Us){if(U.kg+p.kg>U.max)continue;
-  for(let n=1;n<=U.nx;n++)for(let m=1;m<=U.ny;m++)for(let i=0;i+n<=U.nx;i++)for(let j=0;j+m<=U.ny;j++){
-   if(best&&n*m>best.n*best.m)continue;
-   const cells=U.pos.filter(q=>q.n===1&&q.m===1&&q.i>=i&&q.i<i+n&&q.j>=j&&q.j<j+m&&!q.stack.length&&!q.cart.length);
-   if(cells.length!==n*m)continue;
-   const t=mkPos(U,i,j,n,m);
-   // kiện quá khổ chiếm nhiều ô: trần tính theo đúng chỗ kiện nằm (sát mép ô phía ngoài như khi vẽ), không theo cả khối ô
-   // (vd 240×150×255 trên Q7: nằm trong phần cao 300 dù khối 2 dãy chạm mép thấp 244)
-   if(n*m>1){const o=orient(p,t,U);if(o){const fx0=i<Math.ceil(U.nx/2)?t.x0:t.x1-o.a,fy0=j<Math.ceil(U.ny/2)?t.y0:t.y1-o.b;
-     const hf=Math.floor((minCeil(U.T,Math.max(0,fx0),Math.min(X,fx0+o.a),Math.max(0,fy0),Math.min(U.Y,fy0+o.b))-U.clr)*10)/10;if(hf>t.hmax)t.hmax=hf}}
-   if(p.H+(p.sk||0)>t.hmax)continue;
-   const r=arrange([p],t,U,p.kg);if(!r)continue;
-   if(!best||n*m<best.n*best.m||t.hmax<best.t.hmax)best={U,t,r,n,m,cells}}}
- if(!best)return false;
- const {U,t,r,cells}=best;U.pos=U.pos.filter(q=>!cells.includes(q));U.pos.push(t);commit(t,U,r,p.kg);
- // phần sàn còn trống trong khối ô (cạnh kiện quá khổ) để dành cho carton; chỉ với khối phủ hết chiều 318 (hình không dời ngang)
- if(t.n*t.m>1&&t.n===U.nx){const a=t.a,b=t.b,fx0=t.i<Math.ceil(U.nx/2)?t.x0:t.x1-a,fy0=t.j<Math.ceil(U.ny/2)?t.y0:t.y1-b,cx=fx0+a/2,cy=fy0+b/2,fl=[];
-  const xr=fx0>t.x0+1?[t.x0,fx0]:[fx0+a,t.x1],yr=fy0>t.y0+1?[t.y0,fy0]:[fy0+b,t.y1];
-  const add=(x0,x1,y0,y1)=>{if(x1-x0<5||y1-y0<5)return;const h=Math.floor((minCeil(U.T,x0,x1,y0,y1)-U.clr)*10)/10;if(h>5)fl.push({x:x0-cx,y:y0-cy,w:x1-x0,d:y1-y0,z:0,h,side:1,floor:1})};
-  add(xr[0],xr[1],t.y0,t.y1);add(fx0,fx0+a,yr[0],yr[1]);t.floor=fl}
- return true}
-
+ for(const [k,c] of cnt)for(let t=0;t<c;t++){const p=k.list.pop();real.push(p);kg+=p.kg}
+ const r=arrange(real,pos,U,kg);if(r){commit(pos,U,r,kg);return true}
+ for(const p of real.slice(st.length))kinds.find(k=>k.rep.kind===p.kind).list.push(p);return false}
+function fillPos(U,pos,kinds,deep){
+ if(pos.deck)return;const st=pos.stack;if(!st.length||st[st.length-1].ns)return;
+ const best=bestFill(U,pos,kinds,deep,st,new Map(),0);if(best)takeFill(U,pos,kinds,st,best.cnt)}
+// thứ tự chọn kiện làm đế chồng mới: kiện to (thể tích) trước, kiện nhỏ lấp sau
+const baseOrder=kinds=>[...kinds].filter(k=>k.list.length).sort((a,b)=>b.rep.L*b.rep.W*(b.rep.H+(b.rep.sk||0))-a.rep.L*a.rep.W*(a.rep.H+(a.rep.sk||0))||b.list.length-a.list.length);
+/** chu vi chạm vách mâm hoặc chồng khác (đặt sát nhau, không để khe lẻ) */
+function contact(U,x0,y0,a,b){const x1=x0+a,y1=y0+b;let c=0;
+ if(x0<0.5)c+=b;if(x1>X-0.5)c+=b;if(y0<0.5)c+=a;if(y1>U.Y-0.5)c+=a;
+ const ov=(p,q,r,s)=>Math.max(0,Math.min(q,s)-Math.max(p,r));
+ for(const q of U.pos){if(!occupied(q))continue;
+  if(Math.abs(q.x1-x0)<0.5||Math.abs(q.x0-x1)<0.5)c+=ov(y0,y1,q.y0,q.y1);
+  if(Math.abs(q.y1-y0)<0.5||Math.abs(q.y0-y1)<0.5)c+=ov(x0,x1,q.x0,q.x1)}
+ return c}
+/** mở một chồng mới trên mâm U ở chỗ sàn trống tốt nhất. tight: ưu tiên chỗ vừa trần trước số chỗ còn lại */
+// đế của mọi pallet trong bài (để lượt xếp một lô lẻ vẫn chừa sàn cho các lô sau)
+let REF=[];
+function lookahead(F,t,kinds,cnt){
+ let G=cutRects(F,t);const fp=[];
+ for(const k of kinds){const n=Math.min(12,k.list.length-(cnt.get(k)||0));for(let i=0;i<n;i++)fp.push(k.rep)}
+ for(const r of REF){if(fp.length>=12)break;fp.push(r)}
+ fp.sort((p,q)=>q.L*q.W-p.L*p.W);let area=0,m=0;
+ for(const p of fp){if(m>=12||!G.length)break;let bs=null;
+  // best short side fit (MaxRects): chỗ trống mà kiện vừa khít nhất theo cạnh ngắn
+  for(const [a,b] of [[p.L,p.W],[p.W,p.L]])for(const g of G){const dw=g.x1-g.x0-a,dd=g.y1-g.y0-b;if(dw<-1e-6||dd<-1e-6)continue;
+   const s=[Math.min(dw,dd),Math.max(dw,dd)];if(!bs||s[0]<bs.s[0]-1e-6||(Math.abs(s[0]-bs.s[0])<1e-6&&s[1]<bs.s[1]))bs={s,r:{x0:g.x0,x1:g.x0+a,y0:g.y0,y1:g.y0+b}}}
+  if(!bs)continue;G=cutRects(G,bs.r);area+=p.L*p.W;m++}
+ return Math.round(area/500)}
+function bestSpot(U,F,k,kinds,deep,fillFirst,look){const q=k.rep,need=q.H+(q.sk||0);
+ if(U.kg+q.kg>U.max+1e-6)return null;
+ let best=null;const cache=new Map();
+ for(const [a,b] of q.L===q.W?[[q.L,q.W]]:[[q.L,q.W],[q.W,q.L]]){
+  for(const f of F){const fw=f.x1-f.x0,fd=f.y1-f.y0;if(a>fw+1e-6||b>fd+1e-6)continue;
+   // còn đặt được bao nhiêu kiện cùng loại, cùng chiều trong chỗ trống này (chọn chiều xoay cho kín sàn)
+   const cap=Math.min(k.list.length,Math.floor(fw/a+1e-9)*Math.floor(fd/b+1e-9));
+   for(const [x0,y0] of [[f.x0,f.y0],[f.x1-a,f.y0],[f.x0,f.y1-b],[f.x1-a,f.y1-b]]){
+    const t=mkPos(U,x0,y0,a,b);if(need>t.hmax+1e-6)continue;
+    const key=a+'x'+b+'@'+t.hmax;let col=cache.get(key);
+    if(col===undefined){col=null;if(arrange([q],t,U,q.kg)){const bf=bestFill(U,t,kinds,deep,[q],new Map([[k,1]]),q.kg);col=bf?{h:bf.h,cnt:bf.cnt}:{h:q.H,cnt:new Map([[k,1]])}}cache.set(key,col)}
+    if(!col)continue;
+    const fill=Math.round((col.h+(q.sk||0))/t.hmax*50)/50,ct=contact(U,x0,y0,a,b);
+    // nhìn trước: sàn còn lại sau chỗ đặt này còn chứa được bao nhiêu đế của các kiện còn lại
+    const la=lookahead(F,t,kinds,col.cnt);
+    const sc=fillFirst?[fill,la,cap,ct,-y0,-x0]:[cap,la,fill,ct,-y0,-x0];
+    let better=!best;if(best)for(let i=0;i<sc.length;i++){if(sc[i]>best.sc[i]+1e-9){better=true;break}if(sc[i]<best.sc[i]-1e-9)break}
+    if(better){let v=0;for(const [kk,c] of col.cnt)v+=c*kk.rep.L*kk.rep.W*kk.rep.H;best={sc,t,col,dens:v/(a*b)}}}}}
+ return best}
+/** mở một chồng mới trên mâm U ở chỗ sàn trống tốt nhất.
+ *  mode 0/1: đế là kiện to nhất còn lại; mode 2/3: chọn loại đế cho chồng "đặc" nhất (thể tích / diện tích sàn),
+ *  để kiện chồng được (kể cả carton sau này) không bị kiện không chồng chiếm sàn. mode lẻ: ưu tiên vừa trần. */
+function newColumn(U,kinds,deep,mode){
+ const F=freeRects(U);if(!F.length)return false;
+ const ord=baseOrder(kinds),fillFirst=mode===1||mode===3;
+ const commitSpot=(k,s)=>{const {t,col}=s;U.pos.push(t);
+  const cnt=new Map(col.cnt);cnt.set(k,cnt.get(k)-1);const base=k.list.pop();
+  if(!takeFill(U,t,kinds,[base],cnt)){k.list.push(base);U.pos.pop();return false}return true};
+ if(mode>=2){const C=[];for(const k of ord.slice(0,8)){const s=bestSpot(U,F,k,kinds,deep,fillFirst,true);if(s)C.push([k,s])}
+  C.sort((A,B)=>B[1].dens-A[1].dens);for(const [k,s] of C)if(commitSpot(k,s))return true;
+  if(ord.length<=8)return false}
+ for(const k of ord){const s=bestSpot(U,F,k,kinds,deep,fillFirst,mode>=2);if(s&&commitSpot(k,s))return true}
+ return false}
 // ---- tầng xoay: xoay ngang tầng trên của một dãy để chui phần vát/bậc ----
-// Một dãy đã kín, mặt trên phẳng: đặt thêm một hàng pallet xoay ngang lên trên, dời về phía trần cao hơn
-// (không lấn sang ô dãy bên cạnh). Chỉ dùng cho kiện còn dư sau khi xếp chồng thẳng.
+// Một dãy chồng đã kín, mặt trên phẳng: đặt thêm một hàng pallet xoay ngang lên trên, dời về phía trần cao hơn
+// (không đụng chồng khác cao hơn). Chỉ dùng cho kiện còn dư sau khi xếp chồng thẳng.
+// dãy (để vẽ hình chiếu và tầng xoay): các chồng cùng khoảng theo chiều 244. So với khoảng của chồng mở dãy
+// (không nới dần, kẻo một ô dài nối hai dãy làm một); ô sàn trống vào dãy chung nhiều nhất
+function stackRows(cols){const rows=[];const ov=(r,p)=>Math.min(r.c1,p.y1)-Math.max(r.c0,p.y0);
+ const full=cols.filter(p=>p.stack.length),empty=cols.filter(p=>!p.stack.length);
+ for(const p of [...full].sort((a,b)=>a.y0-b.y0||a.x0-b.x0)){
+  const r=rows.find(r=>ov(r,p)>=0.5*Math.min(r.c1-r.c0,p.y1-p.y0));
+  if(r){r.cols.push(p);r.y0=Math.min(r.y0,p.y0);r.y1=Math.max(r.y1,p.y1)}else rows.push({c0:p.y0,c1:p.y1,y0:p.y0,y1:p.y1,cols:[p]})}
+ for(const p of [...empty].sort((a,b)=>a.y0-b.y0||a.x0-b.x0)){let br=null,bo=0;for(const r of rows){const o=ov(r,p);if(o>bo+1e-6){bo=o;br=r}}
+  if(br&&bo>=0.3*(p.y1-p.y0))br.cols.push(p);else rows.push({c0:p.y0,c1:p.y1,y0:p.y0,y1:p.y1,cols:[p]})}
+ return rows.sort((a,b)=>a.y0-b.y0)}
+const colTop=q=>stackH(q)+(q.cartH||0)+Math.max(0,...(q.side||[]).map(c=>c.z+c.H));
 function deckFill(U,kinds,over){
  if(!kinds.some(k=>k.list.length))return;
  const T=U.T;
- for(let j=0;j<U.ny;j++){
+ for(const R of stackRows(U.pos.filter(q=>q.stack.length))){
   if(!kinds.some(k=>k.list.length))return;
-  if(U.decks.some(d=>d.j===j))continue;
-  const ps=U.pos.filter(p=>p.j<=j&&j<p.j+p.m);
-  if(ps.length<U.nx||ps.some(p=>p.m>1||p.n>1||!p.stack.length||p.cart.length||p.stack[p.stack.length-1].ns||p.ey>0))continue;
+  const ps=R.cols;
+  if(ps.some(p=>p.deck||p.cart.length||(p.side||[]).length||p.stack[p.stack.length-1].ns))continue;
   const hs=ps.map(stackH);const z=Math.max(...hs);if(z-Math.min(...hs)>1.5)continue;
-  const cover=ps.reduce((t,p)=>t+(p.a||p.x1-p.x0),0)+4;
-  const cy0=gy(U,j),cy1=cy0+U.sy;
-  const prevY1=j>0?gy(U,j-1)+U.sy:0,nextY0=j<U.ny-1?gy(U,j+1):U.Y;
-  if(U.pos.some(p=>(p.j===j-1||p.j===j+1)&&p.ey>0))continue;
+  // đoạn liền mạch dài nhất theo chiều 318 mà các chồng đỡ được
+  const iv=ps.map(p=>[p.x0,p.x1]).sort((a,b)=>a[0]-b[0]);const seg=[];for(const v of iv){const l=seg[seg.length-1];if(l&&v[0]<=l[1]+4)l[1]=Math.max(l[1],v[1]);else seg.push([...v])}
+  const S=seg.sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]))[0],cover=S[1]-S[0]+4;
+  const sy0=Math.max(...ps.map(p=>p.y0)),sy1=Math.min(...ps.map(p=>p.y1));if(sy1-sy0<20)continue;
+  const others=U.pos.filter(q=>!ps.includes(q)&&occupied(q));
   let best=null;
   for(const k of kinds){if(!k.list.length)continue;const q=k.rep;
    for(const [a,b] of [[q.L,q.W],[q.W,q.L]]){
-    if(b>nextY0-prevY1+1e-9)continue;
     const n=Math.min(Math.floor(cover/a+1e-9),Math.floor(X/a+1e-9));if(n<1)continue;
-    const bx0=(X-n*a)/2,bx1=bx0+n*a;
-    const lo=Math.max(prevY1,cy0-8),hi=Math.min(nextY0,cy1+8)-b;if(hi<lo-1e-9)continue;
-    let bc=null;for(let y0=lo;y0<=hi+1e-9;y0+=1){const c=minCeil(T,bx0,bx1,y0,y0+b)-U.clr;if(!bc||c>bc.c+1e-9)bc={c,y0}}
-    if(hi-lo>1e-9&&hi%1){const c=minCeil(T,bx0,bx1,hi,hi+b)-U.clr;if(c>bc.c+1e-9)bc={c,y0:hi}}
+    const bx0=Math.max(0,Math.min(X-n*a,(S[0]+S[1])/2-n*a/2)),bx1=bx0+n*a;
+    const lo=Math.max(0,sy0-8),hi=Math.min(U.Y,sy1+8)-b;if(hi<lo-1e-9)continue;
+    let bc=null;const ys=[];for(let y0=lo;y0<=hi+1e-9;y0+=1)ys.push(y0);if(hi-lo>1e-9&&hi%1)ys.push(hi);
+    for(const y0 of ys){
+     if(others.some(o=>o.x0<bx1-0.5&&o.x1>bx0+0.5&&o.y0<y0+b-0.5&&o.y1>y0+0.5&&colTop(o)>z-0.5))continue;
+     const c=minCeil(T,bx0,bx1,y0,y0+b)-U.clr;if(!bc||c>bc.c+1e-9)bc={c,y0}}
+    if(!bc)continue;
     const layers=Math.floor((bc.c-z)/q.H+1e-9);if(layers<1)continue;
     if(layers>1&&!fitsOn(q,q))continue;
     const cand=Math.min(k.list.length,n*layers);
-    if(!best||cand>best.cand||(cand===best.cand&&bc.c>best.c))best={k,a,b,n,layers,y0:bc.y0,c:bc.c,cand,bx0}}}
+    if(!best||cand>best.cand||(cand===best.cand&&bc.c>best.c))best={k,a,b,n,layers,y0:bc.y0,c:bc.c,cand,S}}}
   if(!best)continue;
   const {k,a,b,n,layers}=best;const slots=Array.from({length:n},()=>[]);let put=0;
   for(let L=0;L<layers;L++)for(let s2=0;s2<n;s2++){
@@ -147,29 +195,45 @@ function deckFill(U,kinds,over){
    k.list.pop();slots[s2].push(q);U.kg+=q.kg;if(isTall(q))U.tall++;put++}
   if(!put)continue;
   const used=slots.filter(t=>t.length);
-  const n2=used.length,bx0=(X-n2*a)/2;
-  U.decks.push({j,y0:best.y0,b,a,z,c:Math.floor(best.c*10)/10,x0:bx0,slots:used});
+  const n2=used.length,bx0=Math.max(0,Math.min(X-n2*a,(best.S[0]+best.S[1])/2-n2*a/2));
+  U.decks.push({j:0,y0:best.y0,b,a,z,c:Math.floor(best.c*10)/10,x0:bx0,slots:used});
+  // chồng khác nằm dưới phần chìa của tầng xoay: không được cao quá đáy tầng xoay (carton sau này cũng vậy)
+  for(const o of U.pos)if(!ps.includes(o)&&o.x0<bx0+n2*a-0.5&&o.x1>bx0+0.5&&o.y0<best.y0+b-0.5&&o.y1>best.y0+0.5)o.hmax=Math.min(o.hmax,z);
   for(const p of ps)p.deck=1}}
-function packInto(Us,pieces,asc,over){
- const un=[],normal=[],big=[];
- for(const p of pieces)(Us.some(U=>cellFits(p,U))?normal:big).push(p);
- big.sort((a,b)=>b.L*b.W-a.L*a.W);
- for(const p of big)if(!placeBlock(Us,p))un.push(p);
- const km=new Map();for(const p of normal){if(!km.has(p.kind))km.set(p.kind,{rep:p,list:[]});km.get(p.kind).list.push(p)}
+function packInto(Us,pieces,mode,over){
+ const asc=mode===1||mode===3;
+ const un=[];
+ const km=new Map();for(const p of pieces){if(!km.has(p.kind))km.set(p.kind,{rep:p,list:[]});km.get(p.kind).list.push(p)}
  const kinds=[...km.values()].sort((a,b)=>b.rep.H-a.rep.H||b.list.length-a.list.length);
- const P=[];Us.forEach((U,ui)=>U.pos.forEach((pos,pi)=>P.push([U,pos,ui,pi])));
- P.sort((A,B)=>{const fa=A[1].hmax-stackH(A[1]),fb=B[1].hmax-stackH(B[1]);return (asc?fa-fb:fb-fa)||A[2]-B[2]||A[3]-B[3]});
- const deep=kinds.length<=14;
- for(const [U,pos] of P)fillPos(U,pos,kinds,deep);
- if(over&&kinds.some(k=>k.list.length)){CAPOFF=true;try{for(const [U,pos] of P)fillPos(U,pos,kinds,deep)}finally{CAPOFF=false}}
- if(kinds.some(k=>k.list.length))for(const U of Us)deckFill(U,kinds,over);
+ const deep=kinds.length<=14;const any=()=>kinds.some(k=>k.list.length);
+ const run=()=>{for(const U of Us){if(!any())return;
+  // chồng thêm lên các chồng đã có trước, rồi mới mở chồng mới trên sàn trống
+  const P=U.pos.filter(q=>q.stack.length).sort((A,B)=>{const fa=A.hmax-stackH(A),fb=B.hmax-stackH(B);return asc?fa-fb:fb-fa});
+  for(const q of P)fillPos(U,q,kinds,deep);
+  while(any()&&newColumn(U,kinds,deep,mode|0));}};
+ run();
+ if(over&&any()){CAPOFF=true;try{run()}finally{CAPOFF=false}}
+ if(any())for(const U of Us)deckFill(U,kinds,over);
  for(const k of kinds)un.push(...k.list);
  return un}
+/** sau khi xếp pallet: sàn còn trống thành các ô trống (cho carton, kiện chuẩn, hình vẽ), đánh số dãy/vị trí */
+function finalize(U){
+ U.pos=U.pos.filter(occupied);
+ let F=freeRects(U);for(const d of U.decks)F=cutRects(F,{x0:d.x0,x1:d.x0+d.a*d.slots.length,y0:d.y0,y1:d.y0+d.b});
+ for(let it=0;it<12&&F.length;it++){
+  const f=F.reduce((m,g)=>(g.x1-g.x0)*(g.y1-g.y0)>(m.x1-m.x0)*(m.y1-m.y0)?g:m);
+  if(f.x1-f.x0<20||f.y1-f.y0<20)break;
+  const t=mkPos(U,f.x0,f.y0,f.x1-f.x0,f.y1-f.y0);if(t.hmax>5)U.pos.push(t);F=cutRects(F,f)}
+ const rows=stackRows(U.pos);
+ rows.forEach((r,j)=>r.cols.sort((a,b)=>a.x0-b.x0).forEach((p,i)=>{p.j=j;p.i=i}));
+ U.rows=rows.map(r=>({y0:r.y0,y1:r.y1}));
+ for(const d of U.decks){let bj=0,bo=-1;U.rows.forEach((r,j)=>{const o=Math.min(r.y1,d.y0+d.b)-Math.max(r.y0,d.y0);if(o>bo){bo=o;bj=j}});d.j=bj}}
 function bestPack(Us,pieces,over){
  let best=null;
- for(const asc of [false,true]){const C=Us.map(cloneU);const un=packInto(C,pieces,asc,over);
-  const used=C.reduce((s,U)=>s+U.pos.filter(p=>p.stack.length).length,0);
-  if(!best||un.length<best.un.length||(un.length===best.un.length&&used<best.used))best={Us:C,un,used}}
+ for(const mode of [0,1,2,3]){const C=Us.map(cloneU);const un=packInto(C,pieces,mode,over);
+  // ít thể tích bị bỏ lại nhất, rồi ít kiện, rồi chiếm ít sàn nhất (để dành sàn cho lô sau)
+  const uv=un.reduce((s,p)=>s+p.L*p.W*p.H,0),used=C.reduce((s,U)=>s+U.pos.reduce((a,p)=>a+(p.stack.length?p.a*p.b:0),0),0);
+  if(!best||uv<best.uv-1||(Math.abs(uv-best.uv)<=1&&(un.length<best.un.length||(un.length===best.un.length&&used<best.used))))best={Us:C,un,used,uv}}
  return best}
 // ---- pallet nhỏ đặt cạnh: kiện nhỏ trên một kiện to thì dồn sát một bên, kiện nhỏ khác đứng vào phần còn lại ----
 // (vd 2 kiện 86×55 cạnh nhau trên mặt 120×100). Chỉ chạy sau khi đã chồng xong, cho kiện còn thừa.
@@ -184,7 +248,7 @@ function palStrips(pos){
    for(const [ua,ub] of [[q.L,q.W],[q.W,q.L]]){if(ua>SA+2||ub>SB+2)continue;
     if(SA-ua>=20)out.push({k,ua,ub,w:SA-ua,d:SB,dx:(SA-(SA-ua))/2,dy:0,sx:-(SA-ua)/2,sy:0,z,h});
     if(SB-ub>=20)out.push({k,ua,ub,w:SA,d:SB-ub,dx:0,dy:(SB-(SB-ub))/2,sx:0,sy:-(SB-ub)/2,z,h})}}
-  const ua=q.L<=A0+2&&q.W<=B0+2?q.L:q.W,ub=ua===q.L?q.W:q.L;
+  const ua=q.rot!==undefined?(q.rot?q.W:q.L):(q.L<=A0+2&&q.W<=B0+2?q.L:q.W),ub=ua===q.L?q.W:q.L;
   if(k>0){SA=Math.min(ua,SA);SB=Math.min(ub,SB)}else{SA=Math.min(SA,pos.a||SA);SB=Math.min(SB,pos.b||SB)}
   z+=q.H}
  return out}
@@ -223,7 +287,7 @@ function sideStrips(pos){
  pos.stack.forEach((q,k)=>{
   if(off||q.sx||q.sy){off=true;return}
   if(k===0){z+=q.H;return}
-  const ua=q.L<=A0+2&&q.W<=B0+2?q.L:q.W,ub=ua===q.L?q.W:q.L,low=pos.stack[k-1];
+  const ua=q.rot!==undefined?(q.rot?q.W:q.L):(q.L<=A0+2&&q.W<=B0+2?q.L:q.W),ub=ua===q.L?q.W:q.L,low=pos.stack[k-1];
   const h=k===pos.stack.length-1?pos.hmax-z:q.H;
   if(!low.ns&&h>0){const w=(SA-ua)/2,d=(SB-ub)/2;
    if(w>=1)for(const sg of [-1,1])out.push({id:k+':x'+sg,dx:sg*(SA/2-w/2),dy:0,w,d:SB,z,h});
@@ -325,9 +389,9 @@ function placeCartons(Us,cgs,opt,cvol){
  return {un,mix}}
 function countStd(Us,opt){
  const [L,W,H]=opt.std;const sp={L,W,H,kg:0};let tot=0;
- for(const U of Us){U.std=0;for(const q of U.pos){q.std=0;if(q.cart.length||q.deck||q.shx)continue;
-  if(q.stack.length){const t=q.stack[q.stack.length-1];if(t.ns||!fitsOn(sp,t))continue;q.std=Math.floor((q.hmax-stackH(q))/H+1e-9)}
-  else{const o=orient(sp,q,U);if(!o)continue;q.std=Math.floor((q.hmax-(opt.stdSk??8))/H+1e-9)}
+ for(const U of Us){U.std=0;for(const q of U.pos){q.std=0;q.stdL=0;q.stdPer=0;if(q.cart.length||q.deck||q.shx)continue;
+  if(q.stack.length){const t=q.stack[q.stack.length-1];if(t.ns||!fitsOn(sp,t))continue;q.std=Math.floor((q.hmax-stackH(q))/H+1e-9);q.stdL=q.std;q.stdPer=1}
+  else{const per=cartPer(q.x1-q.x0,q.y1-q.y0,L,W),lay=Math.floor((q.hmax-(opt.stdSk??8))/H+1e-9);if(per<1||lay<1)continue;q.stdPer=per;q.stdL=lay;q.std=per*lay}
   U.std+=q.std}tot+=U.std}
  return tot}
 // ---- RNG ----
@@ -354,20 +418,10 @@ function prepare(input){
 function plan(input){
  const t0=Date.now();const opt=input.opt;MC.clear();
  const {pal,ctn,bad}=prepare(input);
- // slot from dominant footprint
- const fc=new Map();for(const p of pal){const k=Math.max(p.L,p.W)+'x'+Math.min(p.L,p.W);fc.set(k,(fc.get(k)||0)+1)}
- let slot=[120,100];let slots=[slot];
- if(fc.size){const cands=[[120,100],...[...fc.keys()].map(k=>k.split('x').map(Number))];const rk=[];
-  const base=input.ulds.find(u=>+u.qty>0);const bt=base?base.type:'Q6';
-  for(const c of cands){const U=mkULD({id:-1,type:bt,max:1e9},c,opt.clr);const ex=X-U.nx*U.sx,ey=U.Y-U.ny*U.sy;
-   const need=(a,b)=>{let n=1;while(n<=U.nx&&n*U.sx+ex<a)n++;let m=1;while(m<=U.ny&&m*U.sy+ey<b)m++;return (n>U.nx||m>U.ny)?99:n*m};
-   let cells=0;for(const p of pal)cells+=Math.min(need(p.L,p.W),need(p.W,p.L));
-   const sc=cells/(U.nx*U.ny);rk.push({sc,c})}
-  rk.sort((a,b)=>a.sc-b.sc);slot=rk[0].c;slots=[slot];
-  // ô thứ hai: thử thêm lưới theo đúng đế pallet phổ biến nhất (phần dư ngang của dãy chỉ dùng được một lần)
-  for(const o of rk.slice(1))if(!slots.some(t=>t[0]===o.c[0]&&t[1]===o.c[1])){slots.push(o.c);break}
-  // luôn thử lưới 120×100 (đế pallet chuẩn): khi kiện nhỏ đông hơn, lưới theo kiện nhỏ làm pallet to bị bỏ lại
-  if(!slots.some(t=>t[0]===120&&t[1]===100))slots.push([120,100])}
+ {const m=new Map();for(const p of pal){const k=Math.max(p.L,p.W)+'x'+Math.min(p.L,p.W);if(!m.has(k))m.set(k,{L:p.L,W:p.W,n:0});m.get(k).n++}
+  REF=[...m.values()].sort((a,b)=>b.n*b.L*b.W-a.n*a.L*a.W).flatMap(r=>Array(Math.min(r.n,6)).fill(r)).slice(0,12)}
+ // không còn lưới ô: mỗi chồng đặt theo đúng đế kiện vào chỗ sàn trống (slot giữ lại cho tương thích)
+ let slot=[120,100];const slots=[slot];
  const defs=[];let n=0;for(const u of input.ulds){const q=Math.max(0,Math.round(+u.qty||0));for(let k=0;k<q;k++)defs.push({id:n++,type:u.type,max:+u.max||CT[u.type].kg,lbl:CT[u.type].name+' '+(k+1)})}
  const cvol={};const vt={};for(const d of defs){vt[d.type]=vt[d.type]??contourVol(CT[d.type],opt.clr);cvol[d.id]=vt[d.type]}
  const isW2=t=>t==='W2'||t==='W2S';const hasW2=defs.some(d=>isW2(d.type));
@@ -440,12 +494,16 @@ function diagnose(best,defs,opt){
    const spaceN=n-un;const kgN=p.kg>0?Us.reduce((s,U)=>s+Math.floor(room(U)/p.kg+1e-9),0):n;
    if(kgN<n)R.push({k:'kg',t:`Thiếu tải: ${n} kiện còn lại nặng ${kgf(n*p.kg)} kg, nhưng tải dư chỉ có ${roomList()} (đủ cho ${Math.min(kgN,n)} kiện).`});
    if(spaceN<n){const f=freeTop(need);
-    let why=' Không còn ô trống nào.';
-    if(f&&f.f+1e-6<need)why=` Chỗ trống cao nhất chỉ còn ${f.f} cm (${nm(f.U)} vị trí ${f.q.j+1}-${f.q.i+1}), kiện cần ${r1(need)} cm${p.sk?` gồm giá ${p.sk}`:''}.`;
-    else if(f){const e=Us.flatMap(U=>U.pos.filter(q=>!q.stack.length&&!q.cart.length&&q.hmax+1e-6>=need).map(q=>[U,q]));
-     if(e.length){const [U,q]=e[0],w=Math.round(q.x1-q.x0),d=Math.round(q.y1-q.y0);
-      why=` Còn ${e.length} ô trống đủ cao nhưng mỗi ô chỉ ${w}×${d} cm (${nm(U)}), không đủ cho đế ${p.L}×${p.W}: phần dư ngang/dọc của mâm đã bị kiện khác dùng.`}
-     else why=` Chỉ còn chỗ trên đầu các chồng (cao nhất ${f.f} cm) nhưng mặt trên không đỡ được đế ${p.L}×${p.W} hoặc kiện bên dưới không cho chồng.`}
+    // sàn còn trống thật (không phải ô lưới): chỗ lớn nhất, và chỗ đủ cao lớn nhất
+    const fl=[];for(const U of Us)for(const g of freeRects(U)){const w=r1(g.x1-g.x0),d=r1(g.y1-g.y0);if(w<5||d<5)continue;
+     fl.push({U,w,d,h:Math.floor((minCeil(U.T,g.x0,g.x1,g.y0,g.y1)-U.clr)*10)/10})}
+    const baseOK=g=>(p.L<=g.w+1e-6&&p.W<=g.d+1e-6)||(p.W<=g.w+1e-6&&p.L<=g.d+1e-6);
+    const tall=fl.filter(g=>g.h+1e-6>=need).sort((x,y)=>y.w*y.d-x.w*x.d),wide=fl.filter(baseOK).sort((x,y)=>y.h-x.h);
+    let why=' Không còn chỗ sàn trống nào, mặt trên các chồng cũng không đặt thêm được.';
+    if(tall.length){const g=tall[0];why=` Sàn còn trống đủ cao lớn nhất chỉ ${g.w}×${g.d} cm (${nm(g.U)}, trần ${g.h}), không đủ đế ${p.L}×${p.W}.`}
+    else if(wide.length){const g=wide[0];why=` Chỗ sàn đủ đế ${p.L}×${p.W} (${nm(g.U)}, ${g.w}×${g.d}) thì trần chỉ ${g.h} cm, kiện cần ${r1(need)} cm${p.sk?` gồm giá ${p.sk}`:''}.`}
+    else if(f&&f.f+1e-6<need)why=` Trên đầu các chồng, chỗ cao nhất chỉ còn ${f.f} cm (${nm(f.U)} vị trí ${f.q.j+1}-${f.q.i+1}), kiện cần ${r1(need)} cm${p.sk?` gồm giá ${p.sk}`:''}; sàn không còn chỗ đủ đế.`;
+    else if(f)why=` Sàn không còn chỗ đủ đế ${p.L}×${p.W}; trên đầu các chồng (cao nhất ${f.f} cm) mặt trên không đỡ được đế này hoặc kiện bên dưới không cho chồng.`;
     R.push({k:'space',t:`Thiếu chỗ: dù không tính tải, chỉ còn chỗ cho ${spaceN}/${n} kiện.`+why})}
    if(!R.length)R.push({k:'mix',t:`Còn chỗ và còn tải nhưng không cùng một mâm: mâm còn chỗ thì không đủ tải, mâm còn tải thì hết chỗ (${roomList()}).`})}
   out.push({kind:'pal',hb:p.hb,n,title,R})}
@@ -477,7 +535,9 @@ function runOnce(defs,groups,cgs,opt,slot,cvol){
    const left=new Set(r.un.map(p=>p.id));pre.push({...g,pieces:g.pieces.filter(p=>!p.w2||left.has(p.id))})}
   const done=new Map(pre.map(g=>[g.key,g]));
   rest=groups.map(g=>done.get(g.key)||g).filter(g=>g.pieces.length);
-  rest=[...rest.filter(g=>g.keep&&nW2(g)===g.pieces.length),...rest.filter(g=>!(g.keep&&nW2(g)===g.pieces.length))]}
+  // lô Không tách toàn kiện hợp W2 lên trước (phần còn lại sau lượt W2 thì giữ thứ tự: kiện to trước)
+  const w2all=g=>!done.has(g.key)&&g.keep&&nW2(g)===g.pieces.length;
+  rest=[...rest.filter(w2all),...rest.filter(g=>!w2all(g))]}
  for(const g of rest){
   let done=null;const fresh=Us.filter(U=>!U.groups.size).sort((a,b)=>(isW2(a)?1:0)-(isW2(b)?1:0));
   const shared=Us.filter(U=>U.groups.size);
@@ -490,6 +550,7 @@ function runOnce(defs,groups,cgs,opt,slot,cvol){
   merge(done,g.key);
   unP.push(...done.un)}
  if(unP.length){const left=sidePallets(Us,unP);unP.length=0;unP.push(...left)}
+ for(const U of Us)finalize(U);
  const cr=placeCartons(Us,cgs.map(c=>({...c})),opt,cvol);
  const std=countStd(Us,opt);
  const used=Us.filter(U=>U.pos.some(q=>q.stack.length||q.cart.length)||U.decks.length).length;

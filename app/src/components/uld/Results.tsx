@@ -109,7 +109,7 @@ export function UldCard({ U, i, col, std, onShow }: { U: any; i: number; col: (h
       </div>}
       <div className="grid gap-3 md:grid-cols-[repeat(auto-fit,minmax(280px,1fr))]">
         <figure className="rounded-xl bg-sunken p-3"><figcaption className="label mb-1.5">Nhìn từ trên</figcaption><Svg g={topSVG(U, col)} label="Nhìn từ trên" /></figure>
-        {U.y0s.map((_: any, j: number) => <figure key={j} className="rounded-xl bg-sunken p-3"><figcaption className="label mb-1.5">Dãy {j + 1} · cao tối đa <span className="num">{f1(laneLimit(U, j))}</span>{(U.decks || []).filter((d: any) => d.j === j).map((d: any) => <span key={d.y0} className="text-acc"> · tầng xoay tới <span className="num">{f1(d.c)}</span></span>)}</figcaption><Svg g={elevSVG(U, j, col, std)} label={`Hình chiếu dãy ${j + 1}`} /></figure>)}
+        {U.rows.map((_: any, j: number) => <figure key={j} className="rounded-xl bg-sunken p-3"><figcaption className="label mb-1.5">Dãy {j + 1} · cao tối đa <span className="num">{f1(laneLimit(U, j))}</span>{(U.decks || []).filter((d: any) => d.j === j).map((d: any) => <span key={d.y0} className="text-acc"> · tầng xoay tới <span className="num">{f1(d.c)}</span></span>)}</figcaption><Svg g={elevSVG(U, j, col, std)} label={`Hình chiếu dãy ${j + 1}`} /></figure>)}
       </div>
       {U.has && (() => { const fb = freeBoxes(U); return fb.length > 0 && <div className="mt-3 text-[13px] text-ink-2">
         <span className="font-medium text-ink">Khoảng trống còn lại</span> <span className="text-mut">(dài 318 × rộng {U.Y} × cao, cm)</span>

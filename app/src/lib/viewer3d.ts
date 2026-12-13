@@ -141,11 +141,16 @@ export class Viewer {
       if (p.std) {
         const cwid = p.x1 - p.x0;
         const w = p.stack.length ? Math.min(a, sL <= a + 2 ? sL : sW) : Math.min(cwid, sL <= cwid ? sL : sW); const d = w === sL ? sW : sL;
-        for (let k = 0; k < p.std; k++) {
+        // ô sàn trống rộng: lưới kiện chuẩn theo cả hai chiều; trên đầu chồng: một cột
+        const na = p.stack.length ? 1 : Math.max(1, Math.floor(a / w)), nb = p.stack.length ? 1 : Math.max(1, Math.floor(b / d));
+        const y00 = y;
+        for (let ia = 0; ia < na; ia++) for (let ib = 0; ib < nb; ib++) { y = y00; const ex = cx - (na * w) / 2 + w * (ia + 0.5), ez = cz - (nb * d) / 2 + d * (ib + 0.5);
+        for (let k = 0; k < (p.stdL ?? p.std); k++) {
           const e = new THREE.LineSegments(this.edgeG, new THREE.LineDashedMaterial({ color: this.dark ? 0x8d897f : 0x8a877e, dashSize: 6, gapSize: 4 }));
           e.userData = { own: 1, std: 1, lv, ty: y + sH / 2, delay: dl() + 0.2 };
-          e.scale.set(w - 2, sH - 1, d - 2); e.position.set(cx, y + sH / 2, cz); e.computeLineDistances(); this.grp.add(e); y += sH; lv++;
-        }
+          e.scale.set(w - 2, sH - 1, d - 2); e.position.set(ex, y + sH / 2, ez); e.computeLineDistances(); this.grp.add(e); y += sH;
+        } }
+        lv += p.stdL ?? p.std;
       }
     });
     // every empty region (floor gaps, beside stacks, under the step, stack tops) as boxes with D×R×C
