@@ -380,12 +380,16 @@ function plan(input){
   r.defs=defs;r.slot=r.slot||slot;r.bad=bad;r.iters=it;r.ms=Date.now()-t0;r.cvol=cvol;r.palTotal=pal.length;r.ctnTotal=ctn.reduce((s,c)=>s+(c.fluid?1:c.n),0);r.fluidN=ctn.filter(c=>c.fluid).length;
   try{r.why=diagnose(r,defs,opt)}catch(e){r.why=[]}return r};
  fin(best);
- // tối đa 3 phương án nữa, ưu tiên khác kiện thừa; chỉ lấy phương án không thừa quá 1 kiện so với phương án tốt nhất
- const bk=altKey(best),lk=x=>leftKey(x),ok=x=>x.unP.length<=best.unP.length+1&&unCn(x)<=unCn(best)+Math.max(2,Math.ceil(unCn(best)*.2));
- const cand=[...alts.values()].filter(x=>x!==best&&altKey(x)!==bk&&ok(x)).sort((a,b)=>a.score-b.score);
- const pick=[],seen=new Set([lk(best)]);
- for(const x of cand)if(pick.length<3&&!seen.has(lk(x))){seen.add(lk(x));pick.push(x)}
- for(const x of cand)if(pick.length<3&&!pick.includes(x))pick.push(x);
+ // tối đa 3 phương án nữa, CHỈ lấy phương án tốt ngang phương án 1 (không thừa thêm pallet/carton nào, Đạt 2026-12-13:
+ // phương án bỏ lại kiện trong khi phương án 1 xếp đủ là sai logic), khác cách chồng càng nhiều càng tốt
+ const bk=altKey(best),ok=x=>x.unP.length<=best.unP.length&&unCn(x)<=unCn(best)&&leftKey(x)===leftKey(best)&&x.used<=best.used&&(x.std||0)>=(best.std||0);
+ const stacks=x=>{const m=new Map();for(const U of x.Us)for(const q of U.pos)if(q.stack.length){const k=U.type+':'+q.stack.map(z=>z.hb+':'+z.H).join('+');m.set(k,(m.get(k)||0)+1)}return m};
+ const diff=(x,y)=>{const A=stacks(x),B=stacks(y);let d=0;for(const [k,n] of A)d+=Math.max(0,n-(B.get(k)||0));return d};
+ const cand=[...alts.values()].filter(x=>x!==best&&altKey(x)!==bk&&ok(x));
+ const pick=[];
+ while(pick.length<3&&cand.length){let bi=-1,bs=null;
+  cand.forEach((x,i)=>{const d=Math.min(...[best,...pick].map(y=>diff(x,y)));if(d<2)return;const sc=[d,-x.score];if(!bs||sc[0]>bs[0]||(sc[0]===bs[0]&&sc[1]>bs[1]))bs=sc,bi=i});
+  if(bi<0)break;pick.push(cand.splice(bi,1)[0])}
  best.alts=pick.map(fin);
  return best}
 const unCn=r=>r.unC.reduce((s,c)=>s+c.n,0);
