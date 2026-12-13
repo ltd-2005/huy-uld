@@ -291,17 +291,33 @@ function plan(input){
  const gOrders=[[...groups].sort((a,b)=>big(b)-big(a)||b.vol-a.vol),groups,[...groups].sort((a,b)=>b.vol-a.vol)];
  const uOrders=[defs,[...defs].sort((a,b)=>CT[b.type].top-CT[a.type].top),[...defs].sort((a,b)=>CT[a.type].top-CT[b.type].top)];
  let best=null,it=0;const budget=opt.budget||1200;
+ // phương án khác: giữ các cách xếp khác nhau (khác kiện thừa, hoặc khác cách chồng)
+ const alts=new Map();
+ const keepAlt=res=>{const k=altKey(res);const o=alts.get(k);if(o&&o.score<=res.score)return;alts.set(k,res);
+  if(alts.size>40){const w=[...alts].sort((a,b)=>b[1].score-a[1].score)[0];alts.delete(w[0])}};
  while(true){
   const S=slots.length,si=it%S,k=Math.floor(it/S);
   const go=k<gOrders.length*uOrders.length?gOrders[k%gOrders.length]:shuffle(groups,R);
   const uo=k<gOrders.length*uOrders.length?uOrders[Math.floor(k/gOrders.length)]:(R()<.5?uOrders[Math.floor(R()*3)]:shuffle(defs,R));
   const res=runOnce(uo,go,cgs,opt,slots[si],cvol);res.slot=slots[si];it++;
   if(!best||res.score<best.score)best=res;
+  keepAlt(res);
   if(Date.now()-t0>budget||(!groups.length&&it>2*slots.length)||(groups.length<=1&&it>=6*slots.length))break}
- best.Us.sort((a,b)=>a.id-b.id);
- best.defs=defs;best.slot=best.slot||slot;best.bad=bad;best.iters=it;best.ms=Date.now()-t0;best.cvol=cvol;best.palTotal=pal.length;best.ctnTotal=ctn.reduce((s,c)=>s+(c.fluid?1:c.n),0);best.fluidN=ctn.filter(c=>c.fluid).length;
- try{best.why=diagnose(best,defs,opt)}catch(e){best.why=[]}
+ const fin=r=>{r.Us.sort((a,b)=>a.id-b.id);
+  r.defs=defs;r.slot=r.slot||slot;r.bad=bad;r.iters=it;r.ms=Date.now()-t0;r.cvol=cvol;r.palTotal=pal.length;r.ctnTotal=ctn.reduce((s,c)=>s+(c.fluid?1:c.n),0);r.fluidN=ctn.filter(c=>c.fluid).length;
+  try{r.why=diagnose(r,defs,opt)}catch(e){r.why=[]}return r};
+ fin(best);
+ // tối đa 3 phương án nữa, ưu tiên khác kiện thừa; chỉ lấy phương án không thừa quá 1 kiện so với phương án tốt nhất
+ const bk=altKey(best),lk=x=>leftKey(x),ok=x=>x.unP.length<=best.unP.length+1&&unCn(x)<=unCn(best)+Math.max(2,Math.ceil(unCn(best)*.2));
+ const cand=[...alts.values()].filter(x=>x!==best&&altKey(x)!==bk&&ok(x)).sort((a,b)=>a.score-b.score);
+ const pick=[],seen=new Set([lk(best)]);
+ for(const x of cand)if(pick.length<3&&!seen.has(lk(x))){seen.add(lk(x));pick.push(x)}
+ for(const x of cand)if(pick.length<3&&!pick.includes(x))pick.push(x);
+ best.alts=pick.map(fin);
  return best}
+const unCn=r=>r.unC.reduce((s,c)=>s+c.n,0);
+function leftKey(r){return r.unP.map(p=>p.hb+':'+p.L+'x'+p.W+'x'+p.H).sort().join(',')+'|'+r.unC.map(c=>c.hb+':'+c.n).sort().join(',')}
+function altKey(r){return leftKey(r)+'#'+r.Us.map(U=>U.type+'['+U.pos.filter(q=>q.stack.length).map(q=>q.stack.map(x=>x.hb+':'+x.H).join('+')).sort().join(';')+']').sort().join('/')}
 
 // ---- vì sao chưa xếp được: thiếu tải hay thiếu chỗ ----
 function diagnose(best,defs,opt){

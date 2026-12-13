@@ -6,7 +6,7 @@ import { installSmoothWheel, scrollToSection, ms as msd } from "@/lib/motion";
 import { RowsEditor } from "@/components/uld/Inputs";
 import { UldPicker } from "@/components/uld/Picker";
 import { Viewer3D } from "@/components/uld/Viewer";
-import { Summary, Warnings, UldCard, Tables, Verdict } from "@/components/uld/Results";
+import { Summary, Warnings, UldCard, Tables, Verdict, Plans } from "@/components/uld/Results";
 import { Segmented, Section, ConfirmButton } from "@/components/uld/db";
 import { cn } from "@/lib/utils";
 
@@ -42,6 +42,7 @@ function setTheme(d: boolean) {
 export default function App() {
   const [S, setS] = useState<State>(load);
   const [R, setR] = useState<any>(null);
+  const [plans, setPlans] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
   const [stale, setStale] = useState(false);
   const [cur, setCur] = useState(0);
@@ -82,14 +83,14 @@ export default function App() {
       const ul = st.ulds.filter((u) => +u.qty > 0).map((u) => `${u.qty} ${CT[u.type].name}`).join(" + ");
       const hbs = new Set(st.rows.map((x) => (x.hb || "").trim()).filter(Boolean)).size;
       setHist(pushHist(st, raw, `${ul} · ${hbs} HB · ${nP}/${raw.palTotal} pallet${nC ? ` · thiếu ${nC} carton` : ""} · ${raw.std} chỗ kiện chuẩn`)); }
-    const r = prepare(raw);
-    setR(r); setBusy(false); setStale(false);
+    const ps = [raw, ...(raw.alts || [])].map(prepare); const r = ps[0];
+    setPlans(ps); setR(r); setBusy(false); setStale(false);
     setIters(`Đã thử ${r.iters.toLocaleString("vi-VN")} cách xếp trong ${(r.ms / 1000).toFixed(1)} giây.`);
     setCur((c) => (r.Us[c] && r.Us[c].has ? c : Math.max(0, r.Us.findIndex((U: any) => U.has))));
   }, []);
   const openHist = (h: Hist) => {
     skipStale.current = true; set(() => JSON.parse(JSON.stringify(h.S)));
-    const r = prepare(fix(JSON.parse(JSON.stringify(h.R)))); setR(r); setIters(`Mở lại lần tính lúc ${new Date(h.at).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}.`);
+    const raw = fix(JSON.parse(JSON.stringify(h.R))); const ps = [raw, ...(raw.alts || [])].map(prepare); const r = ps[0]; setPlans(ps); setR(r); setIters(`Mở lại lần tính lúc ${new Date(h.at).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}.`);
     setCur(Math.max(0, r.Us.findIndex((U: any) => U.has))); setHOpen(false); setStep(3); scrollTo({ top: 0 }); setStale(false);
   };
   const top = () => scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
@@ -163,6 +164,7 @@ export default function App() {
           {step === 2 && <div key="s2" className="rise"><UldPicker S={S} set={set} /></div>}
           {step === 3 && (busy && !R ? <div className="flex items-center gap-2 py-16 text-mut"><Loader2 className="animate-spin" size={18} />Đang thử các cách xếp…</div> : R && (
             <div className={cn("transition-opacity", busy && "opacity-50")} aria-busy={busy}>
+              {plans.length > 1 && <Plans plans={plans} cur={R} onPick={(p: any) => { setR(p); setCur(Math.max(0, p.Us.findIndex((U: any) => U.has))); }} />}
               <Verdict r={R} busy={busy} onAdd={addType ? addOne : undefined} addLabel={addType ? `Thêm 1 ${CT[addType].name} và tính lại` : ""} /><Section id="tong-quan" title="Tổng quan"><Summary r={R} std={S.opt.std} /><Warnings r={R} /></Section>
               <Section id="mo-phong" title="Mô phỏng 3D" meta={R.Us[cur]?.name}><Viewer3D r={R} cur={cur} setCur={setCur} col={col} std={S.opt.std} colors={colors} /></Section>
               <Section id="tung-mam" title="Từng mâm" meta={`${R.used} có hàng`}>
