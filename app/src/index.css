@@ -6,7 +6,7 @@
 @layer base {
   :root {
     --bg: #fbfbfa; --surface: #ffffff; --sunken: #f4f4f2; --hover: rgba(55,53,47,.06);
-    --ink: #26251f; --ink-2: #57554d; --mut: #8a877e; --line: #e9e8e4; --line-strong: #d9d7d1;
+    --ink: #26251f; --ink-2: #57554d; --mut: #6b685f; --field-line: #8f8c84; --line: #e9e8e4; --line-strong: #d9d7d1;
     --acc: #2f4fb5; --acc-soft: rgba(47,79,181,.09); --pen: #c8412b; --pen-soft: rgba(200,65,43,.09);
     --good: #2e7a55; --good-soft: rgba(46,122,85,.1);
     --shadow: 0 0 0 .5px rgba(15,15,10,.04), 0 1px 2px rgba(15,15,10,.05), 0 6px 16px -10px rgba(15,15,10,.14);
@@ -18,7 +18,7 @@
     --card: 0 0% 100%; --card-foreground: 51 10% 13%; --popover: 0 0% 100%; --popover-foreground: 51 10% 13%;
     --primary: 226 59% 45%; --primary-foreground: 0 0% 100%;
     --secondary: 60 9% 95%; --secondary-foreground: 51 10% 13%;
-    --muted: 60 9% 95%; --muted-foreground: 45 5% 52%;
+    --muted: 60 9% 95%; --muted-foreground: 46 6% 40%;
     --accent: 226 59% 96%; --accent-foreground: 226 59% 40%;
     --destructive: 9 65% 48%; --destructive-foreground: 0 0% 100%;
     --border: 48 10% 90%; --input: 45 10% 83%; --ring: 48 6% 32%;
@@ -27,7 +27,7 @@
   }
   .dark {
     --bg: #191918; --surface: #202020; --sunken: #1d1d1c; --hover: rgba(255,255,255,.055);
-    --ink: #ebe9e4; --ink-2: #b9b6ad; --mut: #8d897f; --line: #2d2c2a; --line-strong: #3a3936;
+    --ink: #ebe9e4; --ink-2: #b9b6ad; --mut: #9a968c; --field-line: #76736b; --line: #2d2c2a; --line-strong: #3a3936;
     --acc: #8fa6f2; --acc-soft: rgba(143,166,242,.12); --pen: #f07a64; --pen-soft: rgba(240,122,100,.12);
     --good: #6cc597; --good-soft: rgba(108,197,151,.12);
     --shadow: 0 0 0 .5px rgba(255,255,255,.04), 0 1px 2px rgba(0,0,0,.35), 0 8px 20px -12px rgba(0,0,0,.6);
@@ -69,14 +69,14 @@
 .num, .mono { font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .display, .font-display { letter-spacing: -.02em; font-optical-sizing: auto; }
 .title { letter-spacing: -.028em; line-height: 1.02; text-wrap: balance; }
-.label { font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--mut); }
+.label { font-size: 12.5px; font-weight: 500; letter-spacing: 0; color: var(--ink-2); }
 
 /* ===== fields ===== */
-.field, .tbl-in { width: 100%; background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; color: var(--ink); font-size: 14px;
+.field, .tbl-in { width: 100%; background: transparent; border: 1px solid var(--field-line); border-radius: 8px; padding: 7px 10px; color: var(--ink); font-size: 14px;
   transition: border-color calc(.15s / var(--speed)) var(--ease), background calc(.15s / var(--speed)) var(--ease); }
-.tbl-in { height: 36px; padding: 0 8px; }
+.tbl-in { height: 36px; padding: 0 8px; border-color: transparent; border-bottom-color: var(--field-line); border-radius: 6px 6px 0 0; }
 .field:hover, .tbl-in:hover { background: var(--hover); }
-.field:focus, .tbl-in:focus { outline: none; border-color: var(--ink-2); background: var(--surface); }
+.field:focus, .tbl-in:focus { outline: none; border-color: var(--ink); background: var(--surface); box-shadow: 0 0 0 1px var(--ink); }
 .field::placeholder, .tbl-in::placeholder { color: var(--mut); }
 .tbl-in[type=number] { text-align: right; font-variant-numeric: tabular-nums; }
 .tbl-in:disabled { background: transparent; border-style: dashed; cursor: not-allowed; }
@@ -148,7 +148,7 @@ select.tbl-in, select.field { appearance: none; padding-right: 26px; cursor: poi
     color calc(.35s / var(--speed)) var(--ease), fill calc(.35s / var(--speed)) var(--ease), stroke calc(.35s / var(--speed)) var(--ease) !important; }
 
 @media (prefers-contrast: more) {
-  :root { --line: #c9c7c0; --mut: #6a675f; --hairline: rgba(15,15,10,.3); }
+  :root { --line: #c9c7c0; --mut: #57554d; --hairline: rgba(15,15,10,.3); }
   .dark { --line: #4a4946; --mut: #aaa69c; --hairline: rgba(255,255,255,.3); }
 }
 @media (prefers-reduced-motion: reduce) {

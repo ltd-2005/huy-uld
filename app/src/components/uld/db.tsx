@@ -69,7 +69,7 @@ export function ConfirmButton({ onConfirm, children, className }: { onConfirm: (
 
 export function Stepper({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
   return (
-    <div className="inline-flex items-center rounded-lg border border-line bg-surface">
+    <div className="inline-flex items-center rounded-lg border border-[var(--field-line)] bg-surface">
       <button type="button" className="press px-3 py-1.5 text-[16px] text-ink-2 hover:bg-hover" aria-label="Bớt" onClick={() => onChange(Math.max(0, value - 1))}>−</button>
       <input className="num w-12 bg-transparent py-1.5 text-center text-[16px] font-semibold outline-none" type="number" min="0" value={value} aria-label={label}
         onChange={(e) => onChange(Math.max(0, Math.round(+e.target.value || 0)))} style={{ color: value > 0 ? "var(--ink)" : "var(--mut)" }} />

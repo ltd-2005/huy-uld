@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { RollingText } from "@/components/uld/db";
-import { Box, Copy, Check, AlertCircle } from "lucide-react";
+import { Box, Copy, Check, AlertCircle, CircleCheck, Plus, ChevronRight, Loader2 } from "lucide-react";
 import { deckItems, elevSVG, topSVG, laneLimit, f1, f2, nf, planText, esc } from "@/lib/draw";
 import { dimsOk, type State } from "@/lib/plan";
 import { cn } from "@/lib/utils";
@@ -29,25 +29,67 @@ export function Summary({ r, std }: { r: any; std: number[] }) {
     </div>
   );
 }
+/** One-line answer for step 3: is everything on, and if not, what to do next */
+export function Verdict({ r, onAdd, addLabel, busy }: { r: any; onAdd?: () => void; addLabel?: string; busy?: boolean }) {
+  const byHb = new Map<string, number>(); for (const p of r.unP || []) byHb.set(p.hb, (byHb.get(p.hb) || 0) + 1);
+  const nP = (r.unP || []).length;
+  const ctn = (r.unC || []).map((c: any) => (c.fluid ? `${f2(c.n * c.v)} CBM ${c.hb}` : `${c.n} carton ${c.hb}`));
+  const placedP = r.palTotal - nP;
+  if (!nP && !ctn.length) return (
+    <div className="mb-6 flex items-start gap-3 rounded-xl bg-good-soft px-4 py-3.5 text-good">
+      <CircleCheck size={20} className="mt-0.5 shrink-0" />
+      <p className="text-[16px] font-semibold text-ink">Xếp đủ <span className="num">{placedP}/{r.palTotal}</span> pallet{r.ctnTotal ? " và toàn bộ carton" : ""} trên <span className="num">{r.used}</span> mâm. Còn <span className="num text-good">{r.std}</span> chỗ kiện chuẩn.</p>
+    </div>);
+  const needKg = (r.unP || []).reduce((a: number, p: any) => a + (+p.kg || 0), 0) + (r.unC || []).reduce((a: number, c: any) => a + (+c.kg || 0) * (c.fluid ? 0 : c.n), 0);
+  const freeKg = r.Us.reduce((a: number, U: any) => a + Math.max(0, U.max - U.kg), 0);
+  const ks = new Set<string>((r.why || []).flatMap((x: any) => x.R.map((y: any) => y.k)));
+  const why = [ks.has("kg") && `thiếu tải: cần thêm ${nf(needKg)} kg, các mâm chỉ còn dư ${nf(freeKg)} kg`, ks.has("space") && "thiếu chỗ trên mâm", ks.has("mix") && "chỗ trống và tải dư nằm ở các mâm khác nhau"].filter(Boolean);
+  const parts = [nP ? `${nP} pallet (${[...byHb].map(([h, n]) => `${h} ×${n}`).join(", ")})` : "", ctn.join(", ")].filter(Boolean);
+  return (
+    <div className="mb-6 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-[color-mix(in_oklab,var(--pen)_40%,transparent)] bg-pen-soft px-4 py-3.5">
+      <AlertCircle size={20} className="shrink-0 self-start text-pen sm:self-center" />
+      <div className="min-w-[220px] flex-1">
+        <p className="text-[16px] font-semibold text-ink">Còn {parts.join(" và ")} chưa xếp được.</p>
+        {why.length > 0 && <p className="mt-0.5 text-[14px] text-ink-2">Lý do: {why.join("; ")}.</p>}
+      </div>
+      {onAdd && <button className="btn btn-primary btn-lg w-full sm:w-auto" onClick={onAdd} disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <Plus />}{addLabel}</button>}
+    </div>);
+}
 export function Warnings({ r }: { r: any }) {
   const w: string[] = [];
   if (!r.Us.length) w.push("Chưa chọn mâm nào.");
   for (const b of r.bad) w.push(`${b.hb}${b.n ? ` (${b.n} kiện)` : ""}: ${b.why}.`);
-  if (r.brk && r.brk.length) w.push(`HB không được tách nhưng không vừa một mâm nên phải chia ra nhiều mâm: ${r.brk.join(", ")}.`);
+  const brk = r.brk && r.brk.length ? `HB để "Không tách" nhưng không vừa một mâm nên đã chia ra nhiều mâm: ${r.brk.join(", ")}.` : "";
   const why: any[] = r.why || [];
-  if (!w.length && !why.length) return null;
+  if (!w.length && !why.length && !brk) return null;
   const tag: Record<string, [string, string]> = { kg: ["Thiếu tải", "bg-pen text-white"], space: ["Thiếu chỗ", "bg-ink text-bg"], mix: ["Lệch mâm", "border border-pen text-pen"] };
   return (
-    <div className="rise mt-4 rounded-xl bg-pen-soft px-4 py-3 text-[13.5px] text-pen">
-      <div className="mb-1.5 flex items-center gap-2 font-semibold"><AlertCircle size={15} />Cần chú ý</div>
-      {why.length > 0 && <ul className="mb-1 space-y-2.5">{why.map((x, i) => (
-        <li key={i} className="rounded-lg bg-surface/70 px-3 py-2 text-ink">
-          <div className="flex flex-wrap items-center gap-1.5 font-medium">{x.title}{[...new Set(x.R.map((y: any) => y.k))].map((k: any) => <span key={k} className={cn("rounded-full px-2 py-[1px] text-[11px] font-semibold", tag[k][1])}>{tag[k][0]}</span>)}</div>
-          <ul className="mt-1 ml-5 list-disc space-y-0.5 text-[13px] text-ink-2">{x.R.map((y: any, k: number) => <li key={k}>{y.t}</li>)}</ul>
-        </li>))}</ul>}
-      {w.length > 0 && <ul className="ml-6 list-disc space-y-0.5">{w.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+    <div className="mt-4 space-y-3">
+      {w.length > 0 && <div className="rounded-xl bg-pen-soft px-4 py-3 text-[14px] text-ink">
+        <div className="mb-1 flex items-center gap-2 font-semibold text-pen"><AlertCircle size={15} />Cần kiểm tra lại dữ liệu</div>
+        <ul className="ml-6 list-disc space-y-0.5">{w.map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
+      {brk && <p className="flex items-start gap-2 rounded-xl bg-sunken px-4 py-2.5 text-[14px] text-ink-2"><AlertCircle size={15} className="mt-[3px] shrink-0" />{brk}</p>}
+      {why.length > 0 && <details className="group rounded-xl border border-line bg-surface px-4 py-2.5 text-[14px]">
+        <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
+          <ChevronRight size={16} className="transition-transform group-open:rotate-90" />Xem lý do chi tiết từng lô ({why.length})</summary>
+        <ul className="mt-2 space-y-3 pb-1">{why.map((x, i) => (
+          <li key={i}>
+            <div className="flex flex-wrap items-center gap-1.5 font-medium text-ink">{x.title}{[...new Set(x.R.map((y: any) => y.k))].map((k: any) => <span key={k} className={cn("rounded-full px-2 py-[1px] text-[12px] font-semibold", tag[k][1])}>{tag[k][0]}</span>)}</div>
+            <ul className="mt-1 ml-5 list-disc space-y-0.5 text-[13.5px] text-ink-2">{x.R.map((y: any, k: number) => <li key={k}>{y.t}</li>)}</ul>
+          </li>))}</ul>
+      </details>}
     </div>
   );
+}
+function Meter({ label, v, max, unit, fmt }: { label: string; v: number; max: number; unit: string; fmt: (n: number) => string }) {
+  const pc = max > 0 ? Math.min(100, (v / max) * 100) : 0; const over = v > max + 1e-6;
+  return (
+    <div className="min-w-[160px] flex-1">
+      <div className="flex items-baseline justify-between gap-2 text-[13px]"><span className="text-ink-2">{label}</span>
+        <span className="num"><b className={cn("font-semibold", over ? "text-pen" : "text-ink")}>{fmt(v)}</b><span className="text-mut"> / {fmt(max)} {unit}</span></span></div>
+      <div className="mt-1 h-2 overflow-hidden rounded-full bg-[var(--line)]" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={Math.round(v * 100) / 100}>
+        <div className={cn("h-full rounded-full", over ? "bg-pen" : pc >= 97 ? "bg-ink" : "bg-acc")} style={{ width: `${pc}%` }} /></div>
+    </div>);
 }
 export function UldCard({ U, i, col, std, onShow }: { U: any; i: number; col: (h: string) => string; std: number[]; onShow: (i: number) => void }) {
   const free = U.cap - U.pv - U.cv;
@@ -60,13 +102,16 @@ export function UldCard({ U, i, col, std, onShow }: { U: any; i: number; col: (h
         <span className="flex-1" />
         {U.has && <button className="btn btn-line" onClick={() => onShow(i)}><Box />Xem 3D</button>}
       </div>
+      {U.has && <div className="mb-4 flex flex-wrap gap-x-6 gap-y-3">
+        <Meter label="Tải" v={U.kg} max={+U.max} unit="kg" fmt={nf} />
+        <Meter label="Thể tích" v={U.pv + U.cv} max={U.cap} unit="CBM" fmt={f2} />
+        <div className="flex items-end gap-4 text-[13px] text-ink-2"><span>Còn dư <b className="num font-semibold text-good">{f2(free)}</b> CBM</span><span><b className="num font-semibold text-ink">{U.std}</b> chỗ kiện chuẩn</span></div>
+      </div>}
       <div className="grid gap-3 md:grid-cols-[repeat(auto-fit,minmax(280px,1fr))]">
         <figure className="rounded-xl bg-sunken p-3"><figcaption className="label mb-1.5">Nhìn từ trên</figcaption><Svg g={topSVG(U, col)} label="Nhìn từ trên" /></figure>
         {U.y0s.map((_: any, j: number) => <figure key={j} className="rounded-xl bg-sunken p-3"><figcaption className="label mb-1.5">Dãy {j + 1} · cao tối đa <span className="num">{f1(laneLimit(U, j))}</span>{(U.decks || []).filter((d: any) => d.j === j).map((d: any) => <span key={d.y0} className="text-acc"> · tầng xoay tới <span className="num">{f1(d.c)}</span></span>)}</figcaption><Svg g={elevSVG(U, j, col, std)} label={`Hình chiếu dãy ${j + 1}`} /></figure>)}
       </div>
-      <p className="mt-3 text-[13px] text-mut">
-        Tải <b className={cn("num font-semibold", U.kg > U.max ? "text-pen" : "text-ink")}>{nf(U.kg)}</b> / <span className="num">{nf(U.max)}</span> kg · Contour <b className="num font-semibold text-ink">{f2(U.cap)}</b> CBM · Pallet <b className="num font-semibold text-ink">{f2(U.pv)}</b> · Carton <b className="num font-semibold text-ink">{f2(U.cv)}</b> · còn dư <b className="num font-semibold text-good">{f2(free)}</b> CBM · <b className="num font-semibold text-ink">{U.std}</b> chỗ kiện chuẩn{(U.decks || []).map((d: any) => <span key={d.j + '-' + d.y0}> · Dãy {d.j + 1} có tầng xoay ngang <b className="num font-semibold text-ink">{d.slots.flat().length}</b> kiện (đặt {d.a}×{d.b}, cách mép {f1(d.y0)} cm, trần ở đó {f1(d.c)})</span>)}
-      </p>
+      {U.has && <p className="mt-3 text-[13px] text-ink-2">Pallet <b className="num font-semibold text-ink">{f2(U.pv)}</b> CBM · Carton <b className="num font-semibold text-ink">{f2(U.cv)}</b> CBM · Contour <span className="num">{f2(U.cap)}</span> CBM{(U.decks || []).map((d: any) => <span key={d.j + '-' + d.y0}> · Dãy {d.j + 1} có tầng xoay ngang <b className="num font-semibold text-ink">{d.slots.flat().length}</b> kiện (đặt {d.a}×{d.b}, cách mép {f1(d.y0)} cm, trần ở đó {f1(d.c)})</span>)}</p>}
     </section>
   );
 }
