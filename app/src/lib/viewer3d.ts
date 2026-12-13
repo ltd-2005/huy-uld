@@ -117,7 +117,7 @@ export class Viewer {
       });
       for (const c of p.side || []) {
         const G = sideGrid(c), im = new THREE.InstancedMesh(this.boxG, this.mat(col(c.hb), 0.92), c.n);
-        im.userData = { lv: 1, ty: 0, delay: dl(), info: c.pal ? `<b>${esc(c.hb)}</b>${c.mb ? " · " + esc(c.mb) : ""}<br>${c.L}×${c.W}×${f1(c.H)} cm · ${nf(c.kg || 0)} kg<br>Đặt cạnh, vị trí ${p.j + 1}-${p.i + 1}` : `<b>${esc(c.hb)}</b> · carton ${c.L}×${c.W}×${c.H}<br>${c.n} kiện đặt cạnh, vị trí ${p.j + 1}-${p.i + 1}` };
+        im.userData = { lv: 1, ty: 0, delay: dl(), info: c.pal ? `<b>${esc(c.hb)}</b>${c.mb ? " · " + esc(c.mb) : ""}<br>${c.L}×${c.W}×${f1(c.H)} cm · ${nf(c.kg || 0)} kg<br>Đặt cạnh, vị trí ${p.j + 1}-${p.i + 1}` : `<b>${esc(c.hb)}</b> · carton ${c.L}×${c.W}×${c.H}<br>${c.n} kiện ${c.top ? "trên đầu chồng" : "đặt cạnh"}, vị trí ${p.j + 1}-${p.i + 1}` };
         const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s3 = new THREE.Vector3(G.cl - 1.2, c.H - 1, G.cw - 1.2);
         const ox = cx + c.dx - Math.min(c.w, G.na * G.cl) / 2, oz = cz + c.dy - Math.min(c.d, G.nb * G.cw) / 2;
         for (let t = 0; t < c.n; t++) { const L2 = Math.floor(t / G.per), r2 = t % G.per, ia = r2 % G.na, ib = Math.floor(r2 / G.na);

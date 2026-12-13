@@ -228,13 +228,27 @@ function topCap(pos,g,eff){
  const free=cartFree(pos,g);if(free<=0)return 0;
  if(g.volOnly)return Math.floor(A*B*free*eff/1e6/g.v+1e-9);
  let best=0;for(const [a,b,h] of cartOri(g))best=Math.max(best,cartPer(A,B,a,b)*Math.floor(free/h+1e-9));return best}
-function cartCap(pos,g,eff){return topCap(pos,g,eff)+sideCap(pos,g)}
+// ---- kệ carton trên đầu chồng: mỗi lô carton chỉ chiếm phần mặt nó cần (dải theo chiều dài), lô sau đặt tiếp bên cạnh ở cùng độ cao ----
+function topRect(pos){const t=pos.stack[pos.stack.length-1],a=pos.a||(pos.x1-pos.x0),b=pos.b||(pos.y1-pos.y0);
+ if(pos.stack.length===1)return {A:a,B:b,ox:t.sx||0,oy:t.sy||0,t};
+ const ua=t.rot!==undefined?(t.rot?t.W:t.L):(t.L<=a+2&&t.W<=b+2?t.L:t.W),ub=ua===t.L?t.W:t.L;
+ return {A:Math.min(ua,a),B:Math.min(ub,b),ox:t.sx||0,oy:t.sy||0,t}}
+const shelfOK=(pos,g)=>!pos.deck&&pos.stack.length>0&&!pos.cart.length&&!g.volOnly&&!g.fluid;
+function shelfFit(pos,g){const R=topRect(pos);if(R.t.ns)return null;const free=pos.hmax-stackH(pos),rem=R.A-(pos.shx||0);if(free<g.H-1e-6||rem<=0)return null;
+ const layers=Math.floor(free/g.H+1e-9);let best=null;
+ for(const [cl,cw] of [[g.L,g.W],[g.W,g.L]]){if(cw>R.B+1e-6||cl>rem+1e-6)continue;const nb=Math.floor(R.B/cw+1e-9),cols=Math.floor(rem/cl+1e-9),c=cols*nb*layers;
+  if(c>0&&(!best||c>best.c))best={c,cl,cw,nb,layers,R}}
+ return best}
+function cartCap(pos,g,eff){return (shelfOK(pos,g)?(shelfFit(pos,g)?.c||0):topCap(pos,g,eff))+sideCap(pos,g)}
 /** put n cartons on a position: side gaps first (otherwise wasted), then the top of the stack */
 function cartPutAll(pos,g,n,eff){
  let left=n;
  if(!g.volOnly&&!g.fluid){const ts=sideStrips(pos).map(t=>[t,stripFit(t,g)]).filter(x=>x[1]).sort((a,b)=>b[1].c-a[1].c);
   for(const [t,f] of ts){if(left<=0)break;const k=Math.min(left,f.c);
    (pos.side||(pos.side=[])).push({sid:t.id,hb:g.hb,mb:g.mb,keep:g.keep,n:k,L:f.o[0],W:f.o[1],H:f.o[2],per:f.per,dx:t.dx,dy:t.dy,w:t.w,d:t.d,z:t.z,cbm:k*g.v});left-=k}}
+ if(left>0&&shelfOK(pos,g)){const f=shelfFit(pos,g);if(f){const k=Math.min(left,f.c),per=f.nb*f.layers,cols=Math.ceil(k/per),w=cols*f.cl,x=pos.shx||0;
+   (pos.side||(pos.side=[])).push({sid:'top'+x,hb:g.hb,mb:g.mb,keep:g.keep,n:k,L:f.cl,W:f.cw,H:g.H,per:f.nb*cols,dx:f.R.ox-f.R.A/2+x+w/2,dy:f.R.oy,w,d:f.nb*f.cw,z:stackH(pos),cbm:k*g.v,top:1});
+   pos.shx=x+w;pos.shH=Math.max(pos.shH||0,Math.ceil(k/(f.nb*cols))*g.H);left-=k}}
  if(left>0){cartPut(pos,g,left,eff);pos.cart[pos.cart.length-1].cbm=left*g.v}}
 function cartPut(pos,g,n,eff){
  const [A,B]=topDims(pos);let h;const sk=!pos.stack.length&&!pos.cart.length?(g.sk||0):0;let ori=[g.L,g.W,g.H];
@@ -273,7 +287,7 @@ function placeCartons(Us,cgs,opt,cvol){
  return {un,mix}}
 function countStd(Us,opt){
  const [L,W,H]=opt.std;const sp={L,W,H,kg:0};let tot=0;
- for(const U of Us){U.std=0;for(const q of U.pos){q.std=0;if(q.cart.length||q.deck)continue;
+ for(const U of Us){U.std=0;for(const q of U.pos){q.std=0;if(q.cart.length||q.deck||q.shx)continue;
   if(q.stack.length){const t=q.stack[q.stack.length-1];if(t.ns||!fitsOn(sp,t))continue;q.std=Math.floor((q.hmax-stackH(q))/H+1e-9)}
   else{const o=orient(sp,q,U);if(!o)continue;q.std=Math.floor((q.hmax-(opt.stdSk??8))/H+1e-9)}
   U.std+=q.std}tot+=U.std}
