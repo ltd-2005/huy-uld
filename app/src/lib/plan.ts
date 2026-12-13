@@ -62,14 +62,21 @@ export function num(t: string): number | null {
   if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, ""); else t = t.replace(",", ".");
   return /^-?\d*\.?\d+$/.test(t) ? +t : null;
 }
+// số thập phân chỉ dùng dấu chấm: dấu phẩy luôn là dấu ngăn giữa các kiện ("120*100*98*1,90*50*41.5*1")
+const DN = "(\\d+(?:\\.\\d+)?)", DS = "\\s*[*xX×]\\s*";
+const DRE = `\\(?\\s*${DN}${DS}${DN}${DS}${DN}(?:\\s*\\))?(?:(?:\\s*[*xX×=@]\\s*|\\s+)(\\d+)(?!\\.\\d)(?!\\s*[*xX×]\\s*\\d)\\s*(?:plts?|pallets?|pcs|pkgs?|ctns?|cartons?|kiện|thùng)?(?![A-Za-z])|\\s*(?:plts?|pcs|ctns?)(?![A-Za-z]))?`;
+/** các kiện trong một dòng dim thô: "120*100*98*1,90*50*41.5*1", "(80cm*65cm*26.66cm)*1", "120 x 84 x 105x1, 90 x 50 x 75x1",
+ * "120*100*120+86*55*86", "120.00*100.00*55.00*1PLT", "(115*100*118)*4"; không ghi số kiện thì là 1 */
+export function dimPieces(raw: string) {
+  const line = raw.replace(/\t/g, " ").replace(/(\d)\s*cms?\b/gi, "$1").replace(/[✕✖]/g, "*").trim();
+  const re = new RegExp(DRE, "gi"); const ps: { L: number; W: number; H: number; n: number; has: boolean }[] = []; let m: RegExpExecArray | null, first = -1;
+  while ((m = re.exec(line))) { if (first < 0) first = m.index; ps.push({ L: +m[1], W: +m[2], H: +m[3], n: m[4] ? +m[4] : 1, has: !!m[4] }); }
+  const rest = line.replace(new RegExp(DRE, "gi"), " ").replace(/[\s,;+/&]+/g, "");
+  return { line, ps, first, whole: ps.length > 0 && rest === "" };
+}
 /** "120*100*120*2PLT", "(38.2*7.2*68)*1", "120*100*120*2/86*55*86": pieces of one HB, count defaults to 1 */
 export function parseDimList(t: string): { L: number; W: number; H: number; n: number; has: boolean }[] | null {
-  const N = "(\\d+(?:[.,]\\d+)?)", S = "\\s*[*x×]\\s*";
-  const re = new RegExp(`^\\(?\\s*${N}${S}${N}${S}${N}\\s*\\)?(?:${S}(\\d+)\\s*(?:plts?|pallets?|pcs|ctns?|kiện)?)?\\s*(?:plts?|pcs)?$`, "i");
-  const parts = t.trim().split("/").map((x) => x.trim()).filter(Boolean); if (!parts.length) return null;
-  const out = [];
-  for (const x of parts) { const m = x.match(re); if (!m) return null; out.push({ L: num(m[1])!, W: num(m[2])!, H: num(m[3])!, n: m[4] ? +m[4] : 1, has: !!m[4] }); }
-  return out;
+  const d = dimPieces(t); return d.whole ? d.ps : null;
 }
 export function parse(txt: string): Row[] {
   const out: Row[] = []; let ln = 0;
@@ -118,13 +125,10 @@ export function clearHist() { try { localStorage.removeItem(HKEY); } catch { /* 
  *  separators * x × X, optional brackets, optional count (*2, x2, =2, "2PLT"), text before the first piece = HB name. */
 export type SplitRow = { hb: string; L: number; W: number; H: number; n: number; src: string; first: boolean; bad?: boolean };
 export function splitDims(txt: string, pre = "HB", start = 1): SplitRow[] {
-  const N = "(\\d+(?:[.,]\\d+)?)", S = "\\s*[*xX×]\\s*";
-  const re = new RegExp(`\\(?\\s*${N}${S}${N}${S}${N}(?:\\s*\\))?(?:(?:\\s*[*xX×=@]\\s*|\\s+)(\\d+)(?![.,]?\\d*\\s*[*xX×])\\s*(?:plts?|pallets?|pcs|pkgs?|ctns?|cartons?|kiện|thùng)?(?![A-Za-z])|\\s*(?:plts?|pcs|ctns?)(?![A-Za-z]))?`, "gi");
   const out: SplitRow[] = []; let k = 0;
   for (const raw of txt.split(/\r?\n/)) {
-    const line = raw.replace(/\t/g, " ").trim(); if (!line) continue;
-    re.lastIndex = 0; const ps: { L: number; W: number; H: number; n: number }[] = []; let m: RegExpExecArray | null, first = -1;
-    while ((m = re.exec(line))) { if (first < 0) first = m.index; ps.push({ L: num(m[1])!, W: num(m[2])!, H: num(m[3])!, n: m[4] ? +m[4] : 1 }); }
+    if (!raw.trim()) continue;
+    const { line, ps: P, first } = dimPieces(raw); const ps = P.map(({ L, W, H, n }) => ({ L, W, H, n }));
     const name = first > 0 ? line.slice(0, first).replace(/[\s:;,\-–|(]+$/, "").trim() : "";
     const hb = name && /[A-Za-zÀ-ỹ0-9]/.test(name) ? name : `${pre}${start + k}`; k++;
     if (!ps.length) { out.push({ hb, L: 0, W: 0, H: 0, n: 0, src: raw.trim(), first: true, bad: true }); continue; }

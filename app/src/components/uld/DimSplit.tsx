@@ -39,7 +39,7 @@ export function DimSplit({ S, set, onDone }: { S: State; set: (f: (s: State) => 
             <select className="field w-[130px]" value={skid} onChange={(e) => setSkid(e.target.value)}><option value="0">Không giá</option><option value="8">Giá 8 cm</option><option value="15">Giá 15 cm</option></select></label>
           {txt && <button type="button" className="btn btn-ghost" onClick={() => setTxt("")}>Xóa</button>}
         </div>
-        <p className="mt-3 text-[13px] leading-relaxed text-mut">Nhận được dạng 120*100*120*2PLT, (38.2*7.2*68)*1, nhiều loại kiện trên một dòng nối bằng / ; hoặc +, dấu x × *, số lẻ dấu chấm hoặc phẩy. Không ghi số kiện thì tính 1. Chữ ở đầu dòng (vd HB123) được dùng làm tên HB.</p>
+        <p className="mt-3 text-[13px] leading-relaxed text-mut">Nhận được dạng 120*100*120*2PLT, (38.2*7.2*68)*1, (80cm*65cm*26.66cm)*1, 120 x 84 x 105x1. Nhiều loại kiện trên một dòng nối bằng dấu phẩy, + / ; hoặc dấu cách; dấu x × *; chữ cm được bỏ qua. Số lẻ dùng dấu chấm (dấu phẩy luôn là dấu ngăn kiện). Không ghi số kiện thì tính 1. Chữ ở đầu dòng (vd HB123) được dùng làm tên HB.</p>
       </section>
       <section className="card p-4">
         {rows.length > 0 && <p className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-[14px] text-ink-2">
