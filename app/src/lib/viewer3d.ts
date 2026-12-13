@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { X } from "./plan";
-import { esc, f1, f2, nf, upX } from "./draw";
+import { esc, f1, f2, nf, upX, sideGrid } from "./draw";
 
 type Opts = { col: (h: string) => string; std: number[]; onPick: (html: string) => void };
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
@@ -115,6 +115,15 @@ export class Viewer {
           `<b>${esc(q.hb)}</b>${q.mb ? " · " + esc(q.mb) : ""}<br>${q.L}×${q.W}×${f1(q.H)} cm · ${nf(q.kg)} kg<br>Vị trí ${p.j + 1}-${p.i + 1}, tầng ${k + 1}${q.ns ? " · không chồng" : ""}`);
         y += q.H; lv++;
       });
+      for (const c of p.side || []) {
+        const G = sideGrid(c), im = new THREE.InstancedMesh(this.boxG, this.mat(col(c.hb), 0.92), c.n);
+        im.userData = { lv: 1, ty: 0, delay: dl(), info: `<b>${esc(c.hb)}</b> · carton ${c.L}×${c.W}×${c.H}<br>${c.n} kiện đặt cạnh, vị trí ${p.j + 1}-${p.i + 1}` };
+        const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s3 = new THREE.Vector3(G.cl - 1.2, c.H - 1, G.cw - 1.2);
+        const ox = cx + c.dx - Math.min(c.w, G.na * G.cl) / 2, oz = cz + c.dy - Math.min(c.d, G.nb * G.cw) / 2;
+        for (let t = 0; t < c.n; t++) { const L2 = Math.floor(t / G.per), r2 = t % G.per, ia = r2 % G.na, ib = Math.floor(r2 / G.na);
+          m4.compose(new THREE.Vector3(ox + G.cl * (ia + 0.5), c.z + c.H * (L2 + 0.5), oz + G.cw * (ib + 0.5)), q4, s3); im.setMatrixAt(t, m4); }
+        this.grp.add(im);
+      }
       for (const c of p.cart) {
         if (c.volOnly) { this.addBox(cx, y + c.h / 2, cz, a - 2, c.h - 0.4, b - 2, col(c.hb), lv, dl(), `<b>${esc(c.hb)}</b> · hàng theo CBM<br>${c.fluid ? "" : c.n + " kiện · "}${f2(c.cbm || 0)} CBM`, 0.55); y += c.h; lv++; continue; }
         let cl = c.L, cw = c.W, na = Math.floor(a / cl), nb = Math.floor(b / cw);

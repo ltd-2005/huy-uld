@@ -57,7 +57,7 @@ export function load(): State {
 export function save(s: State) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* ignore */ } }
 
 // paste parser
-function num(t: string): number | null {
+export function num(t: string): number | null {
   t = t.trim();
   if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, ""); else t = t.replace(",", ".");
   return /^-?\d*\.?\d+$/.test(t) ? +t : null;
