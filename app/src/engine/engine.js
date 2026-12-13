@@ -375,6 +375,9 @@ function plan(input){
  for(const p of pal)p.w2=hasW2&&(p.H>=120||!!p.ns)&&p.H+(p.sk||0)<=163-(opt.clr||0)+1e-9;
  const gm=new Map();for(const p of pal){if(!gm.has(p.grp))gm.set(p.grp,{key:p.grp,keep:p.keep,pieces:[],vol:0,first:p.row});const g=gm.get(p.grp);g.pieces.push(p);g.vol+=p.L*p.W*p.H}
  const groups=[...gm.values()];
+ // lô "Không tách" không vừa một mâm trống nào trong số mâm đã chọn: buộc phải tách
+ {const types=[...new Set(defs.map(d=>d.type))];CAPOFF=true;try{for(const g of groups){if(!g.keep||g.pieces.length<2)continue;
+   g.must=!types.some(t=>{const U=mkULD({id:-1,type:t,max:1e12},slot,opt.clr);return !bestPack([U],g.pieces,true).un.length})}}finally{CAPOFF=false}}
  const cgs=ctn.map(c=>({...c})).sort((a,b)=>b.n*b.v-a.n*a.v);
  const R=rng(7);
  // kiện to/cao trước: lô có kiện lớn nhất xếp trước, kiện nhỏ lấp sau (Đạt: ưu tiên hết pallet cao, phần thừa là kiện nhỏ)
@@ -466,7 +469,10 @@ function runOnce(defs,groups,cgs,opt,slot,cvol){
  // W2 first: lô cao >=120 không chồng đôi được -> ưu tiên W2
  const W2s=Us.filter(isW2);let rest=groups;
  if(W2s.length){const pre=[];
-  for(const g of groups){if(g.keep||!nW2(g))continue;
+  // HB "Không tách" nhưng không vừa 1 mâm nào (vd 50 kiện, 12 kiện Không chồng) thì đằng nào cũng phải tách:
+  // phần kiện hợp W2 vào W2 trước. Thứ tự: lô Không chồng trước, rồi kiện cao hơn trước (Đạt 2026-12-13)
+  const w2Order=[...groups].sort((a,b)=>(b.pieces.some(p=>p.ns)?1:0)-(a.pieces.some(p=>p.ns)?1:0)||Math.max(...b.pieces.map(p=>p.H+(p.sk||0)))-Math.max(...a.pieces.map(p=>p.H+(p.sk||0))));
+  for(const g of w2Order){if((g.keep&&!g.must)||!nW2(g))continue;
    const w=g.pieces.filter(p=>p.w2);const r=bestPack(Us.filter(isW2),w);merge(r,g.key);
    const left=new Set(r.un.map(p=>p.id));pre.push({...g,pieces:g.pieces.filter(p=>!p.w2||left.has(p.id))})}
   const done=new Map(pre.map(g=>[g.key,g]));
