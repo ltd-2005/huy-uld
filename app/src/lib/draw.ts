@@ -98,7 +98,7 @@ export function elevSVG(U: any, j: number, col: (h: string) => string, std: numb
         : `<rect x="${x0 + 0.5}" y="${yy}" width="${Math.max(1, ext - 1)}" height="${hh}" fill="${col(c.hb)}" fill-opacity="${pal ? ".45" : ".55"}" stroke="${col(c.hb)}" stroke-width="1"/>`;
       if (pal || (ext >= 30 && hh >= 13)) s += `<text x="${x0 + ext / 2}" y="${yy + hh - 4}" text-anchor="middle" font-size="9.5" font-weight="600" fill="${back ? INK : onFill(col(c.hb))}">${pal ? esc(short(c.hb)) + " " + f1(c.H) : "×" + c.n}${back ? " (sau)" : ""}</text>`; }
     p.stack.forEach((q: any, k: number) => { const w = k ? upX(q, p) : ba; const x = bx + (ba - w) / 2 + (q.sx || 0); y -= q.H; s += box(x, y, w, q.H, col(q.hb), short(q.hb), f1(q.H), q.ns); });
-    for (const c of p.cart) { if (c.sk) { y -= c.sk; s += skidSvg(bx, y, ba, c.sk); } y -= c.h; s += `<rect x="${bx + 1}" y="${y}" width="${ba - 2}" height="${c.h}" fill="${col(c.hb)}" fill-opacity=".3" stroke="${col(c.hb)}" stroke-width="1.2"/><text x="${bx + ba / 2}" y="${y + c.h / 2 + 4}" text-anchor="middle" font-size="10" font-weight="600" fill="${INK}">CTN ${esc(short(c.hb))} ${c.fluid ? f2(c.cbm || 0) + " CBM" : "×" + c.n}</text>`; }
+    for (const c of p.cart) { if (c.off) y -= c.off; if (c.sk) { y -= c.sk; s += skidSvg(bx, y, ba, c.sk); } y -= c.h; const fw = c.fw ?? ba, fx = bx + (ba - fw) / 2 + (c.fx || 0); s += `<rect x="${fx + 1}" y="${y}" width="${fw - 2}" height="${c.h}" fill="${col(c.hb)}" fill-opacity=".3" stroke="${col(c.hb)}" stroke-width="1.2"/><text x="${fx + fw / 2}" y="${y + c.h / 2 + 4}" text-anchor="middle" font-size="10" font-weight="600" fill="${INK}">CTN ${esc(short(c.hb))} ${c.fluid ? f2(c.cbm || 0) + " CBM" : "×" + c.n}</text>`; }
     for (const c of (p.side || []).filter((c: any) => c.pal)) { const G = sideGrid(c); const pal = !!c.pal;
       // vẽ trước chồng: phần nằm sau/trước chồng bị chồng che, phần đặt cạnh theo X vẫn thấy
       // carton: khối thật theo chiều X (đè nhau theo chiều sâu thì chồng màu); pallet đặt cạnh phía sau chỉ viền
@@ -214,10 +214,12 @@ function footprints(U: any) {
     p.stack.forEach((q: any, k: number) => { let w = a, d = b; if (k) { const ux = upX(q, p); w = ux; d = ux === q.L ? q.W : q.L; } y += q.H; add(cx + (q.sx || 0), cy + (q.sy || 0), w, d, y); });
     for (const c of p.side || []) { const G = sideGrid(c); const w = Math.min(c.w, G.na * G.cl), d = Math.min(c.d, G.nb * G.cw); add(cx + c.dx, cy + c.dy, w, d, c.z + G.layers * c.H); }
     for (const c of p.cart) {
-      if (c.volOnly) { y += c.h; add(cx, cy, a, b, y); continue; }
-      let cl = c.L, cw = c.W, na = Math.floor(a / cl), nb = Math.floor(b / cw);
-      if (Math.floor(a / c.W) * Math.floor(b / c.L) > na * nb) { cl = c.W; cw = c.L; na = Math.floor(a / cl); nb = Math.floor(b / cw); }
-      const layers = Math.ceil(c.n / Math.max(1, na * nb)); y += layers * c.H; add(cx, cy, Math.max(1, na) * cl, Math.max(1, nb) * cw, y);
+      if (c.off) y += c.off;
+      const A = c.fw ?? a, B = c.fd ?? b, X = cx + (c.fx || 0), Y = cy + (c.fy || 0);
+      if (c.volOnly) { y += c.h; add(X, Y, A, B, y); continue; }
+      let cl = c.L, cw = c.W, na = Math.floor(A / cl), nb = Math.floor(B / cw);
+      if (Math.floor(A / c.W) * Math.floor(B / c.L) > na * nb) { cl = c.W; cw = c.L; na = Math.floor(A / cl); nb = Math.floor(B / cw); }
+      const layers = Math.ceil(c.n / Math.max(1, na * nb)); y += layers * c.H; add(X, Y, Math.max(1, na) * cl, Math.max(1, nb) * cw, y);
     }
   }
   for (const dk of U.decks || []) dk.slots.forEach((t: any[], k: number) => { const h = t.reduce((s: number, q: any) => s + q.H, dk.z); add(dk.x0 + k * dk.a + dk.a / 2, dk.y0 + dk.b / 2, dk.a, dk.b, h); });

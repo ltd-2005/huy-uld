@@ -224,7 +224,7 @@ function stripFit(t,g){let best=null;for(const o of cartOri(g)){const per=cartPe
 function sideCap(pos,g){if(g.volOnly||g.fluid)return 0;let c=0;for(const t of sideStrips(pos)){const f=stripFit(t,g);if(f)c+=f.c}return c}
 function topCap(pos,g,eff){
  if(pos.deck)return 0;
- const [A,B,t]=topDims(pos);if(t&&t.ns)return 0;
+ const R=pos.stack.length?topRect(pos):null,A=R?R.A:pos.x1-pos.x0,B=R?R.B:pos.y1-pos.y0,t=R&&R.t;if(t&&t.ns)return 0;
  const free=cartFree(pos,g);if(free<=0)return 0;
  if(g.volOnly)return Math.floor(A*B*free*eff/1e6/g.v+1e-9);
  let best=0;for(const [a,b,h] of cartOri(g))best=Math.max(best,cartPer(A,B,a,b)*Math.floor(free/h+1e-9));return best}
@@ -270,15 +270,20 @@ function cartPutAll(pos,g,n,eff){
     const sc=all?[0,f.A||f.na*f.cl*f.nb*f.cw,r.w*r.d]:[1,-f.c,0];
     if(!bs||sc[0]<bs[0]||(sc[0]===bs[0]&&(sc[1]<bs[1]-1e-6||(Math.abs(sc[1]-bs[1])<1e-6&&sc[2]<bs[2]))))bs=sc,bi=i});
    if(bi<0)break;const k=placeInRoom(pos,bi,g,left);if(!k)break;left-=k}}
- if(left>0){cartPut(pos,g,left,eff);pos.cart[pos.cart.length-1].cbm=left*g.v}}
+ // phần còn lại thành tầng carton phủ cả mặt, đặt trên các khối carton đã có (không đè lên chúng); chỉ đặt số vừa chiều cao
+ if(left>0){const k=cartPut(pos,g,left,eff);if(k)pos.cart[pos.cart.length-1].cbm=k*g.v;left-=k}
+ return n-left}
 function cartPut(pos,g,n,eff){
- const [A,B]=topDims(pos);let h;const sk=!pos.stack.length&&!pos.cart.length?(g.sk||0):0;let ori=[g.L,g.W,g.H];
- if(g.volOnly)h=n*g.v*1e6/(A*B*eff);
- else{const free=cartFree(pos,g);let bh=1e9;
+ // mặt đỡ: đầu kiện trên cùng (có thể đã dồn sang một bên khi có pallet đặt cạnh), hoặc cả ô khi ô trống
+ const R=pos.stack.length?topRect(pos):{A:pos.x1-pos.x0,B:pos.y1-pos.y0,ox:0,oy:0},A=R.A,B=R.B;let h;const sk=!pos.stack.length&&!pos.cart.length?(g.sk||0):0;let ori=[g.L,g.W,g.H];
+ const off=!pos.cart.length&&pos.shH?pos.shH:0; // tầng đầu tiên nằm trên các khối carton của "chỗ trống"
+ const free=cartFree(pos,g);if(free<=1e-6)return 0;
+ if(g.volOnly){h=n*g.v*1e6/(A*B*eff);if(h>free+1e-6){n=Math.floor(n*free/h+1e-9);h=n*g.v*1e6/(A*B*eff)}if(n<=0)return 0}
+ else{let bh=1e9;
   // the way up that holds n cartons in the least height, within the free height
   for(const o of cartOri(g)){const per=cartPer(A,B,o[0],o[1]);if(!per)continue;const hh=Math.ceil(n/per)*o[2];if(hh<=free+1e-6&&hh<bh){bh=hh;ori=o}}
-  if(bh===1e9){const per=Math.max(1,cartPer(A,B,g.L,g.W));bh=Math.ceil(n/per)*g.H}h=bh}
- pos.cart.push({hb:g.hb,mb:g.mb,keep:g.keep,fluid:g.fluid,n,h:r1(h),sk,L:ori[0],W:ori[1],H:ori[2],volOnly:g.volOnly});pos.cartH=r1(pos.cartH+h+sk)}
+  if(bh===1e9){const per=cartPer(A,B,g.L,g.W);const m=per*Math.floor(free/g.H+1e-9);if(m<=0)return 0;n=Math.min(n,m);bh=Math.ceil(n/per)*g.H}h=bh}
+ pos.cart.push({hb:g.hb,mb:g.mb,keep:g.keep,fluid:g.fluid,n,h:r1(h),sk,off,fw:A,fd:B,fx:R.ox,fy:R.oy,L:ori[0],W:ori[1],H:ori[2],volOnly:g.volOnly});pos.cartH=r1(pos.cartH+off+h+sk);return n}
 function freeCBM(U,cv){let used=0;for(const q of U.pos){for(const s of q.stack)used+=s.L*s.W*s.H/1e6;for(const k of q.cart)used+=k.cbm;for(const k of q.side||[])used+=k.cbm}return cv-used}
 function placeCartons(Us,cgs,opt,cvol){
  const eff=opt.eff/100,un=[];let mix=0;
@@ -291,7 +296,7 @@ function placeCartons(Us,cgs,opt,cvol){
   const order=[...new Set(tiers.flat())];
   const posOrder=U=>U.pos.filter(q=>q.stack.length).sort((a,b)=>(a.hmax-stackH(a)-a.cartH)-(b.hmax-stackH(b)-b.cartH)).concat(U.pos.filter(q=>!q.stack.length));
   const capU=U=>{let c=0;for(const q of U.pos)c+=cartCap(q,g,eff);const w=g.kg>0?Math.floor((U.max-U.kg)/g.kg+1e-9):1e9;return Math.min(c,w)};
-  const fill=(U,want)=>{let put=0;for(const q of posOrder(U)){if(put>=want)break;const w=g.kg>0?Math.floor((U.max-U.kg)/g.kg+1e-9):1e9;const c=Math.min(cartCap(q,g,eff),want-put,w);if(c>0){cartPutAll(q,g,c,eff);U.kg+=c*g.kg;put+=c}}
+  const fill=(U,want)=>{let put=0;for(const q of posOrder(U)){if(put>=want)break;const w=g.kg>0?Math.floor((U.max-U.kg)/g.kg+1e-9):1e9;const c=Math.min(cartCap(q,g,eff),want-put,w);if(c>0){const k=cartPutAll(q,g,c,eff);U.kg+=k*g.kg;put+=k}}
    if(put)U.groups.add('C:'+g.hb);return put};
   const near=[...new Set([...tiers[0],...tiers[1]])];
   const nearCap=near.reduce((s,U)=>s+capU(U),0);
@@ -354,7 +359,8 @@ function plan(input){
  const defs=[];let n=0;for(const u of input.ulds){const q=Math.max(0,Math.round(+u.qty||0));for(let k=0;k<q;k++)defs.push({id:n++,type:u.type,max:+u.max||CT[u.type].kg,lbl:CT[u.type].name+' '+(k+1)})}
  const cvol={};const vt={};for(const d of defs){vt[d.type]=vt[d.type]??contourVol(CT[d.type],opt.clr);cvol[d.id]=vt[d.type]}
  const isW2=t=>t==='W2'||t==='W2S';const hasW2=defs.some(d=>isW2(d.type));
- for(const p of pal)p.w2=hasW2&&p.H>=120&&p.H+(p.sk||0)<=163-(opt.clr||0)+1e-9;
+ // ưu tiên W2: pallet cao >=120 (không chồng đôi được) và kiện "Không chồng" (Đạt 2026-12-13), nếu vừa chiều cao W2
+ for(const p of pal)p.w2=hasW2&&(p.H>=120||!!p.ns)&&p.H+(p.sk||0)<=163-(opt.clr||0)+1e-9;
  const gm=new Map();for(const p of pal){if(!gm.has(p.grp))gm.set(p.grp,{key:p.grp,keep:p.keep,pieces:[],vol:0,first:p.row});const g=gm.get(p.grp);g.pieces.push(p);g.vol+=p.L*p.W*p.H}
  const groups=[...gm.values()];
  const cgs=ctn.map(c=>({...c})).sort((a,b)=>b.n*b.v-a.n*a.v);
