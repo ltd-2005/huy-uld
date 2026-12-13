@@ -15,11 +15,9 @@ const CT={
 };
 const r1=v=>Math.round(v*10)/10;
 const MC=new Map();
-function minCeil(T,x0,x1,y0,y1){
- const key=T.name+'|'+[x0,x1,y0,y1].join(',');if(MC.has(key))return MC.get(key);
- let m=1e9;const sx=Math.max(1,(x1-x0)/40),sy=Math.max(1,(y1-y0)/40);
- for(let x=x0;;x+=sx){const xx=Math.min(x,x1);for(let y=y0;;y+=sy){const yy=Math.min(y,y1);const v=T.c(xx,yy);if(v<m)m=v;if(yy>=y1)break}if(xx>=x1)break}
- MC.set(key,m);return m}
+// mọi contour chỉ đổi theo một chiều và không có chỗ trũng ở giữa (Q7 hạ dần, MDNH/Q5 lên dần, A1/A2 lên dần vào giữa),
+// nên trần thấp nhất trên một hình chữ nhật nằm ở một trong bốn góc: tính đúng, không cần lấy mẫu
+function minCeil(T,x0,x1,y0,y1){return Math.min(T.c(x0,y0),T.c(x1,y0),T.c(x0,y1),T.c(x1,y1))}
 function contourVol(T,clr){let v=0;for(let x=1;x<X;x+=2)for(let y=1;y<T.Y;y+=2)v+=Math.max(0,T.c(x,y)-clr)*4;return v/1e6}
 // ===== Mặt sàn tự do (thay cho lưới ô cố định) =====
 // Gốc rễ lỗi cũ: mâm bị chia sẵn thành 6 ô 120×100, mọi pallet phải nằm trong ô. Chỗ trống ngoài ô
@@ -99,7 +97,7 @@ function contact(U,x0,y0,a,b){const x1=x0+a,y1=y0+b;let c=0;
 /** mở một chồng mới trên mâm U ở chỗ sàn trống tốt nhất. tight: ưu tiên chỗ vừa trần trước số chỗ còn lại */
 // đế của mọi pallet trong bài (để lượt xếp một lô lẻ vẫn chừa sàn cho các lô sau)
 let REF=[];
-function lookahead(F,t,kinds,cnt){
+function lookahead(U,F,t,kinds,cnt,vol){
  let G=cutRects(F,t);const fp=[];
  for(const k of kinds){const n=Math.min(12,k.list.length-(cnt.get(k)||0));for(let i=0;i<n;i++)fp.push(k.rep)}
  for(const r of REF){if(fp.length>=12)break;fp.push(r)}
@@ -108,8 +106,23 @@ function lookahead(F,t,kinds,cnt){
   // best short side fit (MaxRects): chỗ trống mà kiện vừa khít nhất theo cạnh ngắn
   for(const [a,b] of [[p.L,p.W],[p.W,p.L]])for(const g of G){const dw=g.x1-g.x0-a,dd=g.y1-g.y0-b;if(dw<-1e-6||dd<-1e-6)continue;
    const s=[Math.min(dw,dd),Math.max(dw,dd)];if(!bs||s[0]<bs.s[0]-1e-6||(Math.abs(s[0]-bs.s[0])<1e-6&&s[1]<bs.s[1]))bs={s,r:{x0:g.x0,x1:g.x0+a,y0:g.y0,y1:g.y0+b}}}
-  if(!bs)continue;G=cutRects(G,bs.r);area+=p.L*p.W;m++}
- return Math.round(area/500)}
+  if(!bs)continue;G=cutRects(G,bs.r);
+  // tính theo số tầng chồng được dưới trần chỗ đó (sàn sát vách vát thì ít tầng hơn)
+  const r=bs.r,hc=minCeil(U.T,r.x0,r.x1,r.y0,r.y1)-U.clr-(p.sk||0);area+=p.L*p.W*(vol?Math.max(0,Math.min(3,Math.floor(hc/p.H+1e-9))):1);m++}
+ return Math.round(area/(vol?20000:500))}
+/** chỗ đặt thử trong một hình trống: 4 góc, và (theo chiều contour thay đổi) dời vào trong vừa đủ để trần đủ cho kiện,
+ *  và dời tới chỗ trần cao nhất. Vd A1/A2 vát hai đầu: kiện 158 phải cách vách 4 cm mới đủ trần. */
+function anchors(U,f,a,b,need,step){const out=[[f.x0,f.y0],[f.x1-a,f.y0],[f.x0,f.y1-b],[f.x1-a,f.y1-b]];
+ // chỉ với contour vát theo chiều 318 (A1, A2); Q7/MDNH/Q5 dời theo chiều 244 làm hở khe giữa hai dãy
+ const T=U.T,ax=T.ax==='x',slack=f.x1-f.x0-a;if(!ax||slack<2||!T.z.length)return out;
+ const hm=(x0,y0)=>minCeil(T,x0,x0+a,y0,y0+b)-U.clr;
+ // mốc trần: đủ cho kiện, đủ thêm 1 tầng, 2 tầng... (dời vào vừa đủ để được thêm tầng, không dời thừa)
+ const lv=[];for(let h=need;h<=T.top+1e-6&&lv.length<6;h+=Math.max(step,10))lv.push(h);
+ for(const [x0,y0] of out.slice()){const dir=ax?(x0<=f.x0+1e-6?1:-1):(y0<=f.y0+1e-6?1:-1);
+  let i=0;const h0=hm(x0,y0);while(i<lv.length&&h0+1e-6>=lv[i])i++;
+  for(let s=2;s<=slack+1e-6&&i<lv.length;s+=2){const xs=ax?x0+dir*s:x0,ys=ax?y0:y0+dir*s,h=hm(xs,ys);
+   if(h+1e-6>=lv[i]){out.push([xs,ys]);while(i<lv.length&&h+1e-6>=lv[i])i++}}}
+ return out}
 function bestSpot(U,F,k,kinds,deep,fillFirst,look){const q=k.rep,need=q.H+(q.sk||0);
  if(U.kg+q.kg>U.max+1e-6)return null;
  let best=null;const cache=new Map();
@@ -117,14 +130,15 @@ function bestSpot(U,F,k,kinds,deep,fillFirst,look){const q=k.rep,need=q.H+(q.sk|
   for(const f of F){const fw=f.x1-f.x0,fd=f.y1-f.y0;if(a>fw+1e-6||b>fd+1e-6)continue;
    // còn đặt được bao nhiêu kiện cùng loại, cùng chiều trong chỗ trống này (chọn chiều xoay cho kín sàn)
    const cap=Math.min(k.list.length,Math.floor(fw/a+1e-9)*Math.floor(fd/b+1e-9));
-   for(const [x0,y0] of [[f.x0,f.y0],[f.x1-a,f.y0],[f.x0,f.y1-b],[f.x1-a,f.y1-b]]){
+   for(const [x0,y0] of anchors(U,f,a,b,need,q.H)){
     const t=mkPos(U,x0,y0,a,b);if(need>t.hmax+1e-6)continue;
     const key=a+'x'+b+'@'+t.hmax;let col=cache.get(key);
     if(col===undefined){col=null;if(arrange([q],t,U,q.kg)){const bf=bestFill(U,t,kinds,deep,[q],new Map([[k,1]]),q.kg);col=bf?{h:bf.h,cnt:bf.cnt}:{h:q.H,cnt:new Map([[k,1]])}}cache.set(key,col)}
     if(!col)continue;
     const fill=Math.round((col.h+(q.sk||0))/t.hmax*50)/50,ct=contact(U,x0,y0,a,b);
     // nhìn trước: sàn còn lại sau chỗ đặt này còn chứa được bao nhiêu đế của các kiện còn lại
-    const la=lookahead(F,t,kinds,col.cnt);
+    if(best&&(fillFirst?fill:cap)<best.sc[0]-1e-9)continue; // không thể thắng: khỏi tính phần nhìn trước (tốn thời gian)
+    const la=lookahead(U,F,t,kinds,col.cnt,look);
     const sc=fillFirst?[fill,la,cap,ct,-y0,-x0]:[cap,la,fill,ct,-y0,-x0];
     let better=!best;if(best)for(let i=0;i<sc.length;i++){if(sc[i]>best.sc[i]+1e-9){better=true;break}if(sc[i]<best.sc[i]-1e-9)break}
     if(better){let v=0;for(const [kk,c] of col.cnt)v+=c*kk.rep.L*kk.rep.W*kk.rep.H;best={sc,t,col,dens:v/(a*b)}}}}}
@@ -165,8 +179,9 @@ function deckFill(U,kinds,over){
   const ps=R.cols;
   if(ps.some(p=>p.deck||p.cart.length||(p.side||[]).length||p.stack[p.stack.length-1].ns))continue;
   const hs=ps.map(stackH);const z=Math.max(...hs);if(z-Math.min(...hs)>1.5)continue;
-  // đoạn liền mạch dài nhất theo chiều 318 mà các chồng đỡ được
-  const iv=ps.map(p=>[p.x0,p.x1]).sort((a,b)=>a[0]-b[0]);const seg=[];for(const v of iv){const l=seg[seg.length-1];if(l&&v[0]<=l[1]+4)l[1]=Math.max(l[1],v[1]);else seg.push([...v])}
+  // đoạn dài nhất theo chiều 318 mà các chồng đỡ được (khe giữa hai chồng tới 25 cm vẫn đỡ được pallet bắc qua,
+  // như dải dư 18 cm của dãy 3 pallet; Đạt: Q7 120×100×120 giá 8 xếp được 11 kiện)
+  const iv=ps.map(p=>[p.x0,p.x1]).sort((a,b)=>a[0]-b[0]);const seg=[];for(const v of iv){const l=seg[seg.length-1];if(l&&v[0]<=l[1]+25)l[1]=Math.max(l[1],v[1]);else seg.push([...v])}
   const S=seg.sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]))[0],cover=S[1]-S[0]+4;
   const sy0=Math.max(...ps.map(p=>p.y0)),sy1=Math.min(...ps.map(p=>p.y1));if(sy1-sy0<20)continue;
   const others=U.pos.filter(q=>!ps.includes(q)&&occupied(q));
@@ -176,7 +191,7 @@ function deckFill(U,kinds,over){
     const n=Math.min(Math.floor(cover/a+1e-9),Math.floor(X/a+1e-9));if(n<1)continue;
     const bx0=Math.max(0,Math.min(X-n*a,(S[0]+S[1])/2-n*a/2)),bx1=bx0+n*a;
     const lo=Math.max(0,sy0-8),hi=Math.min(U.Y,sy1+8)-b;if(hi<lo-1e-9)continue;
-    let bc=null;const ys=[];for(let y0=lo;y0<=hi+1e-9;y0+=1)ys.push(y0);if(hi-lo>1e-9&&hi%1)ys.push(hi);
+    let bc=null;const ys=[];for(let y0=lo;y0<=hi+1e-9;y0+=2)ys.push(y0);if(hi-lo>1e-9&&(hi-lo)%2)ys.push(hi);for(const v of [sy0,sy1-b])if(v>=lo-1e-9&&v<=hi+1e-9)ys.push(v);
     for(const y0 of ys){
      if(others.some(o=>o.x0<bx1-0.5&&o.x1>bx0+0.5&&o.y0<y0+b-0.5&&o.y1>y0+0.5&&colTop(o)>z-0.5))continue;
      const c=minCeil(T,bx0,bx1,y0,y0+b)-U.clr;if(!bc||c>bc.c+1e-9)bc={c,y0}}
@@ -418,7 +433,7 @@ function prepare(input){
 function plan(input){
  const t0=Date.now();const opt=input.opt;MC.clear();
  const {pal,ctn,bad}=prepare(input);
- {const m=new Map();for(const p of pal){const k=Math.max(p.L,p.W)+'x'+Math.min(p.L,p.W);if(!m.has(k))m.set(k,{L:p.L,W:p.W,n:0});m.get(k).n++}
+ {const m=new Map();for(const p of pal){const k=Math.max(p.L,p.W)+'x'+Math.min(p.L,p.W);if(!m.has(k))m.set(k,{L:p.L,W:p.W,H:p.H,sk:p.sk||0,n:0});m.get(k).n++}
   REF=[...m.values()].sort((a,b)=>b.n*b.L*b.W-a.n*a.L*a.W).flatMap(r=>Array(Math.min(r.n,6)).fill(r)).slice(0,12)}
  // không còn lưới ô: mỗi chồng đặt theo đúng đế kiện vào chỗ sàn trống (slot giữ lại cho tương thích)
  let slot=[120,100];const slots=[slot];
@@ -450,7 +465,8 @@ function plan(input){
   const res=runOnce(uo,go,cgs,opt,slots[si],cvol);res.slot=slots[si];it++;
   if(!best||res.score<best.score)best=res;
   keepAlt(res);
-  if(Date.now()-t0>budget||(!groups.length&&it>2*slots.length)||(groups.length<=1&&it>=6*slots.length))break}
+  // opt.iters: số lượt cố định (bài kiểm tra chạy như nhau trên mọi máy); không có thì theo thời gian
+  if((opt.iters?it>=opt.iters:Date.now()-t0>budget)||(!groups.length&&it>2*slots.length)||(groups.length<=1&&it>=6*slots.length))break}
  const fin=r=>{r.Us.sort((a,b)=>a.id-b.id);
   r.defs=defs;r.slot=r.slot||slot;r.bad=bad;r.iters=it;r.ms=Date.now()-t0;r.cvol=cvol;r.palTotal=pal.length;r.ctnTotal=ctn.reduce((s,c)=>s+(c.fluid?1:c.n),0);r.fluidN=ctn.filter(c=>c.fluid).length;
   try{r.why=diagnose(r,defs,opt)}catch(e){r.why=[]}return r};
@@ -477,9 +493,11 @@ function diagnose(best,defs,opt){
  const room=U=>Math.max(0,U.max-U.kg);
  const maxTop=Math.max(0,...defs.map(d=>CT[d.type].top))-(opt.clr||0);
  const maxKg=Math.max(0,...Us.map(U=>U.max));
- const freeTop=need=>{let b=null;for(const U of Us)for(const q of U.pos){if(q.cart.length)continue;let f;
-   if(q.deck)continue;if(q.stack.length){const t=q.stack[q.stack.length-1];if(t.ns)continue;f=q.hmax-stackH(q)}else f=q.hmax;
-   if(!b||f>b.f)b={f:Math.round(f*10)/10,U,q}}return b};
+ // chỗ trên đầu chồng và trên tầng xoay (sàn trống xét riêng bằng freeRects)
+ const freeTop=need=>{let b=null;const put=(f,U,q)=>{if(!b||f>b.f)b={f:Math.round(f*10)/10,U,q}};
+  for(const U of Us){for(const q of U.pos){if(q.cart.length||q.deck||!q.stack.length)continue;const t=q.stack[q.stack.length-1];if(t.ns)continue;put(q.hmax-stackH(q),U,q)}
+   for(const d of U.decks||[])d.slots.forEach((s,k)=>{if(s[s.length-1].ns)return;put(d.c-s.reduce((a,x)=>a+x.H,d.z),U,{j:d.j,i:k})})}
+  return b};
  const roomList=()=>{const a=[...Us].sort((x,y)=>room(y)-room(x));return a.slice(0,4).map(U=>nm(U)+' còn '+kgf(room(U))+' kg').join(', ')+(a.length>4?` và ${a.length-4} mâm khác`:'')};
  // pallet
  const gm=new Map();for(const p of best.unP){const k=p.hb+'|'+p.L+'|'+p.W+'|'+p.H+'|'+(p.sk||0);if(!gm.has(k))gm.set(k,[]);gm.get(k).push(p)}
@@ -500,8 +518,9 @@ function diagnose(best,defs,opt){
     const baseOK=g=>(p.L<=g.w+1e-6&&p.W<=g.d+1e-6)||(p.W<=g.w+1e-6&&p.L<=g.d+1e-6);
     const tall=fl.filter(g=>g.h+1e-6>=need).sort((x,y)=>y.w*y.d-x.w*x.d),wide=fl.filter(baseOK).sort((x,y)=>y.h-x.h);
     let why=' Không còn chỗ sàn trống nào, mặt trên các chồng cũng không đặt thêm được.';
-    if(tall.length){const g=tall[0];why=` Sàn còn trống đủ cao lớn nhất chỉ ${g.w}×${g.d} cm (${nm(g.U)}, trần ${g.h}), không đủ đế ${p.L}×${p.W}.`}
-    else if(wide.length){const g=wide[0];why=` Chỗ sàn đủ đế ${p.L}×${p.W} (${nm(g.U)}, ${g.w}×${g.d}) thì trần chỉ ${g.h} cm, kiện cần ${r1(need)} cm${p.sk?` gồm giá ${p.sk}`:''}.`}
+    const topTxt=f?(f.f+1e-6<need?` Trên đầu các chồng (kể cả tầng xoay) chỗ cao nhất chỉ còn ${f.f} cm (${nm(f.U)} vị trí ${f.q.j+1}-${f.q.i+1}).`:` Trên đầu các chồng (kể cả tầng xoay) không còn mặt nào đỡ được đế ${p.L}×${p.W}.`):` Trên đầu các chồng (kể cả tầng xoay) cũng hết chỗ.`;
+    if(tall.length){const g=tall[0];why=` Sàn còn trống đủ cao lớn nhất chỉ ${g.w}×${g.d} cm (${nm(g.U)}, trần ${g.h}), không đủ đế ${p.L}×${p.W}.`+topTxt}
+    else if(wide.length){const g=wide[0];why=` Chỗ sàn đủ đế ${p.L}×${p.W} (${nm(g.U)}, ${g.w}×${g.d}) thì trần chỉ ${g.h} cm, kiện cần ${r1(need)} cm${p.sk?` gồm giá ${p.sk}`:''}.`+topTxt}
     else if(f&&f.f+1e-6<need)why=` Trên đầu các chồng, chỗ cao nhất chỉ còn ${f.f} cm (${nm(f.U)} vị trí ${f.q.j+1}-${f.q.i+1}), kiện cần ${r1(need)} cm${p.sk?` gồm giá ${p.sk}`:''}; sàn không còn chỗ đủ đế.`;
     else if(f)why=` Sàn không còn chỗ đủ đế ${p.L}×${p.W}; trên đầu các chồng (cao nhất ${f.f} cm) mặt trên không đỡ được đế này hoặc kiện bên dưới không cho chồng.`;
     R.push({k:'space',t:`Thiếu chỗ: dù không tính tải, chỉ còn chỗ cho ${spaceN}/${n} kiện.`+why})}
