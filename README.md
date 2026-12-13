@@ -1,4 +1,4 @@
-# Đề xuất xếp tải ULD
+# LOADING PLAN
 
 Công cụ nội bộ đề xuất phương án xếp hàng lên mâm ULD (PMC 318 × 244): nhập danh sách HB, chọn loại và số lượng mâm, web ghép chồng pallet theo chiều cao contour, xếp carton vào phần CBM còn dư, vẽ hình 2D và mô hình 3D.
 
