@@ -19,7 +19,7 @@ function mkWorker(): Worker | null {
     return null;
   }
 }
-const fix = (r: any) => {
+export const fix = (r: any) => {
   for (const U of r.Us) { U.T = CT[U.type]; U.groups = new Set(U.groups); }
   return r;
 };
@@ -62,10 +62,21 @@ export function num(t: string): number | null {
   if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, ""); else t = t.replace(",", ".");
   return /^-?\d*\.?\d+$/.test(t) ? +t : null;
 }
+/** "120*100*120*2PLT", "(38.2*7.2*68)*1", "120*100*120*2/86*55*86": pieces of one HB, count defaults to 1 */
+export function parseDimList(t: string): { L: number; W: number; H: number; n: number; has: boolean }[] | null {
+  const N = "(\\d+(?:[.,]\\d+)?)", S = "\\s*[*x×]\\s*";
+  const re = new RegExp(`^\\(?\\s*${N}${S}${N}${S}${N}\\s*\\)?(?:${S}(\\d+)\\s*(?:plts?|pallets?|pcs|ctns?|kiện)?)?\\s*(?:plts?|pcs)?$`, "i");
+  const parts = t.trim().split("/").map((x) => x.trim()).filter(Boolean); if (!parts.length) return null;
+  const out = [];
+  for (const x of parts) { const m = x.match(re); if (!m) return null; out.push({ L: num(m[1])!, W: num(m[2])!, H: num(m[3])!, n: m[4] ? +m[4] : 1, has: !!m[4] }); }
+  return out;
+}
 export function parse(txt: string): Row[] {
-  const out: Row[] = [];
+  const out: Row[] = []; let ln = 0;
   for (let line of txt.split(/\r?\n/)) {
-    line = line.trim(); if (!line) continue;
+    line = line.trim(); if (!line) continue; ln++;
+    const dl = parseDimList(line);
+    if (dl) { for (const d of dl) { const r = blank(); r.hb = `HB${ln}`; r.pcs = d.n; r.L = d.L; r.W = d.W; r.H = d.H; out.push(r); } continue; }
     let tk = line.includes("\t") ? line.split("\t") : line.includes(";") ? line.split(";") : line.split(/\s+/);
     tk = tk.map((s) => s.trim());
     const ex: any[] = [];
@@ -90,3 +101,15 @@ export function parse(txt: string): Row[] {
 }
 export const dimsOk = (r: Row) => +r.L > 0 && +r.W > 0 && +r.H > 0;
 export const rowKind = (r: Row) => (r.type === "cbm" ? "ctn" : r.type === "auto" ? (dimsOk(r) && Math.max(+r.L, +r.W) >= 80 ? "pal" : "ctn") : r.type);
+
+// ---- history: the last 5 calculations, kept in this browser only ----
+const HKEY = "uldPlanner.history";
+export type Hist = { at: number; title: string; S: State; R: any };
+export function loadHist(): Hist[] { try { const h = JSON.parse(localStorage.getItem(HKEY) || "[]"); return Array.isArray(h) ? h : []; } catch { return []; } }
+export function pushHist(S: State, raw: any, title: string): Hist[] {
+  const R = JSON.parse(JSON.stringify(raw, (k, v) => (k === "T" ? undefined : v instanceof Set ? [...v] : v)));
+  let h = [{ at: Date.now(), title, S: JSON.parse(JSON.stringify(S)), R }, ...loadHist()].slice(0, 5);
+  for (;;) { try { localStorage.setItem(HKEY, JSON.stringify(h)); break; } catch { if (h.length <= 1) break; h = h.slice(0, -1); } }
+  return h;
+}
+export function clearHist() { try { localStorage.removeItem(HKEY); } catch { /* ignore */ } }
