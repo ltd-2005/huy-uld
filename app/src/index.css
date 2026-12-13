@@ -156,3 +156,24 @@ select.tbl-in, select.field { appearance: none; padding-right: 26px; cursor: poi
   .btn:active, .press:active, :where(a, button, [role="button"]):active, .btn-primary:hover, button.card:hover,
   .nav-item:hover > span:last-child, .btn:hover svg.lucide, .nav-item:hover svg.lucide { transform: none !important; }
 }
+
+/* ===== spreadsheet grid (bước 1) ===== */
+.sheet { padding: 0; }
+.sheet table { border-spacing: 0; }
+.sh-h, .sh-n, .sh-c, .sh-f { border: 1px solid var(--line-strong); }
+.sheet tr > :first-child { border-left: 0; } .sheet tr > :last-child { border-right: 0; }
+.sheet thead th { border-top: 0; } .sheet tfoot td { border-bottom: 0; }
+.sh-h { background: var(--sunken); height: 34px; padding: 0 8px; font-size: 13px; font-weight: 600; color: var(--ink-2); text-align: left; user-select: none; white-space: nowrap; }
+.sh-pick { cursor: pointer; } .sh-h.sh-pick:hover { color: var(--ink); background: var(--hover); }
+.sh-n { background: var(--sunken); width: 40px; padding: 0 8px; text-align: right; font-size: 12px; color: var(--mut); user-select: none; }
+.sh-on { background: var(--acc-soft) !important; color: var(--acc) !important; }
+.sh-c { padding: 0; height: 34px; background: var(--surface); }
+.sh-f { padding: 8px; background: var(--sunken); }
+.sh-in { width: 100%; height: 33px; padding: 0 8px; background: transparent; border: 0; outline: none; color: var(--ink); font-size: 14px; cursor: cell; }
+.sh-in:focus { cursor: text; }
+.sh-in::placeholder { color: var(--mut); }
+.sh-sel { background: var(--acc-soft); }
+.sh-act { box-shadow: inset 0 0 0 2px var(--acc); }
+.sh-need { box-shadow: inset 0 0 0 1.5px var(--acc); }
+.sh-off { background: var(--sunken); }
+.sh-off .sh-in { cursor: not-allowed; }
