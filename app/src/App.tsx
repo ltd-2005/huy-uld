@@ -79,7 +79,7 @@ export default function App() {
 
   const run = useCallback(async (st: State) => {
     setBusy(true);
-    const raw = await runPlan({ rows: st.rows, ulds: st.ulds, opt: { ...st.opt, budget: 1200 } });
+    const raw = await runPlan({ rows: st.rows, ulds: st.ulds, opt: { ...st.opt, budget: 2000 } });
     { const nP = raw.palTotal - raw.unP.length, nC = (raw.unC || []).reduce((a: number, c: any) => a + (c.fluid ? 0 : c.n), 0);
       const ul = st.ulds.filter((u) => +u.qty > 0).map((u) => `${u.qty} ${CT[u.type].name}`).join(" + ");
       const hbs = new Set(st.rows.map((x) => (x.hb || "").trim()).filter(Boolean)).size;
