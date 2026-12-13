@@ -32,7 +32,7 @@ export function prepare(r: any) {
     U.y0s = []; for (let j = 0; j < U.ny; j++) U.y0s.push(j < Math.ceil(U.ny / 2) ? j * U.sy : U.Y - (U.ny - j) * U.sy);
     layout(U);
     U.pv = 0; U.cv = 0;
-    for (const p of U.pos) { for (const q of p.stack) U.pv += (q.L * q.W * q.H) / 1e6; for (const c of p.cart) U.cv += c.cbm || 0; for (const c of p.side || []) U.cv += c.cbm || 0; }
+    for (const p of U.pos) { for (const q of p.stack) U.pv += (q.L * q.W * q.H) / 1e6; for (const c of p.cart) U.cv += c.cbm || 0; for (const c of p.side || []) { if (c.pal) U.pv += c.cbm || 0; else U.cv += c.cbm || 0; } }
     U.decks = U.decks || []; for (const q of deckItems(U)) U.pv += (q.L * q.W * q.H) / 1e6;
     U.cap = r.cvol[U.id];
     U.hbs = [...new Set([...U.pos.flatMap((p: any) => [...p.stack.map((q: any) => q.hb), ...p.cart.map((c: any) => c.hb), ...(p.side || []).map((c: any) => c.hb)]), ...deckItems(U).map((q: any) => q.hb)])];
@@ -69,7 +69,7 @@ function layout(U: any) {
 }
 export const deckItems = (U: any): any[] => (U.decks || []).flatMap((d: any) => d.slots.flat());
 export const deckTop = (d: any, t: any[]) => d.z + t.reduce((s: number, q: any) => s + q.H, 0);
-export const upX = (q: any, p: any) => (q.L <= p.oa + 2 && q.W <= p.ob + 2 ? q.L : q.W);
+export const upX = (q: any, p: any) => (q.rot !== undefined ? (q.rot ? q.W : q.L) : q.L <= p.oa + 2 && q.W <= p.ob + 2 ? q.L : q.W);
 export const laneLimit = (U: any, j: number) => Math.min(...U.pos.filter((p: any) => p.j === j && p.m === 1).map((p: any) => p.hmax));
 
 function box(x: number, y: number, w: number, h: number, c: string, l: string, hh: string, ns: boolean) {
@@ -89,13 +89,13 @@ export function elevSVG(U: any, j: number, col: (h: string) => string, std: numb
   for (const p of U.pos.filter((p: any) => j >= p.j && j < p.j + p.m)) {
     let y = top; const bx = p.ox, ba = p.oa;
     const sk0 = p.stack.length ? p.stack[0].sk || 0 : 0; if (sk0) { y -= sk0; s += skidSvg(bx, y, ba, sk0); }
-    p.stack.forEach((q: any, k: number) => { const w = k ? upX(q, p) : ba; const x = bx + (ba - w) / 2; y -= q.H; s += box(x, y, w, q.H, col(q.hb), short(q.hb), f1(q.H), q.ns); });
+    p.stack.forEach((q: any, k: number) => { const w = k ? upX(q, p) : ba; const x = bx + (ba - w) / 2 + (q.sx || 0); y -= q.H; s += box(x, y, w, q.H, col(q.hb), short(q.hb), f1(q.H), q.ns); });
     for (const c of p.cart) { if (c.sk) { y -= c.sk; s += skidSvg(bx, y, ba, c.sk); } y -= c.h; s += `<rect x="${bx + 1}" y="${y}" width="${ba - 2}" height="${c.h}" fill="${col(c.hb)}" fill-opacity=".3" stroke="${col(c.hb)}" stroke-width="1.2"/><text x="${bx + ba / 2}" y="${y + c.h / 2 + 4}" text-anchor="middle" font-size="10" font-weight="600" fill="${INK}">CTN ${esc(short(c.hb))} ${c.fluid ? f2(c.cbm || 0) + " CBM" : "×" + c.n}</text>`; }
     for (const c of p.side || []) { const G = sideGrid(c); const ext = c.dy ? Math.min(c.w, G.ua) : G.ua; const x0 = bx + ba / 2 + c.dx - ext / 2, hh = G.layers * c.H, yy = top - c.z - hh;
       // a gap beside the piece along X shows in this view; one in front of or behind it is only outlined
       s += c.dy ? `<rect x="${x0 + 0.5}" y="${yy}" width="${ext - 1}" height="${hh}" fill="none" stroke="${INK}" stroke-width="1.2" stroke-dasharray="4 3"/>`
         : `<rect x="${x0 + 0.5}" y="${yy}" width="${ext - 1}" height="${hh}" fill="${col(c.hb)}" fill-opacity=".45" stroke="${col(c.hb)}" stroke-width="1.2"/>`;
-      s += `<text x="${x0 + ext / 2}" y="${yy + hh - 5}" text-anchor="middle" font-size="9.5" font-weight="600" fill="${c.dy ? INK : onFill(col(c.hb))}">CTN ×${c.n}${c.dy ? " (sau)" : ""}</text>`; }
+      s += `<text x="${x0 + ext / 2}" y="${yy + hh - 5}" text-anchor="middle" font-size="9.5" font-weight="600" fill="${c.dy ? INK : onFill(col(c.hb))}">${c.pal ? esc(short(c.hb)) + " " + f1(c.H) : "CTN ×" + c.n}${c.dy ? " (sau)" : ""}</text>`; }
     const cw = p.x1 - p.x0;
     const sw = p.stack.length ? Math.min(ba, sL <= ba + 2 ? sL : sW) : Math.min(cw, sL <= cw ? sL : sW);
     for (let k = 0; k < p.std; k++) { y -= sH; s += `<rect x="${bx + (ba - sw) / 2 + 1}" y="${y}" width="${sw - 2}" height="${sH}" fill="none" stroke="${MUT}" stroke-width="1.2" stroke-dasharray="5 4"/><text x="${bx + ba / 2}" y="${y + sH / 2 + 4}" text-anchor="middle" font-size="10" fill="${MUT}">kiện TC</text>`; }
@@ -128,7 +128,7 @@ export function topSVG(U: any, col: (h: string) => string) {
     const lines: [string, number][] = [];
     for (const c of [...p.cart].reverse()) lines.push(["CTN " + short(c.hb) + (c.fluid ? " " + f2(c.cbm || 0) + " CBM" : " ×" + c.n), 0]);
     for (const q of [...p.stack].reverse()) lines.push([short(q.hb) + " " + f1(q.H), 0]);
-    for (const c of p.side || []) lines.push(["+ CTN " + short(c.hb) + " ×" + c.n + " cạnh", 0]);
+    for (const c of p.side || []) lines.push([c.pal ? "+ " + short(c.hb) + " " + f1(c.H) + " cạnh" : "+ CTN " + short(c.hb) + " ×" + c.n + " cạnh", 0]);
     const skx = p.stack.length ? p.stack[0].sk || 0 : (p.cart[0] && p.cart[0].sk) || 0; if (skx) lines.push(["giá " + skx, 0]);
     if (p.stack.length || p.cart.length) lines.push(["= " + f1(stackH(p) + p.cartH) + " / " + f1(p.hmax), 1]);
     if (p.std) lines.push(["+" + p.std + " kiện TC", 2]);
@@ -171,7 +171,7 @@ export function planText(r: any) {
     for (const p of [...U.pos].sort((a: any, b: any) => a.j - b.j || a.i - b.i)) {
       const sk1 = p.stack.length ? p.stack[0].sk || 0 : 0;
       const parts = (sk1 ? [`giá ${sk1}`] : []).concat(p.stack.map((q: any) => `${q.hb} ${f1(q.H)}`)).concat(p.cart.map((c: any) => (c.fluid ? `CTN ${c.hb} ${f2(c.cbm || 0)} CBM` : `CTN ${c.hb} x${c.n}`)));
-      const sd = (p.side || []).map((c: any) => `CTN ${c.hb} x${c.n} đặt cạnh (${c.L}×${c.W}×${c.H})`);
+      const sd = (p.side || []).map((c: any) => (c.pal ? `${c.hb} ${c.L}×${c.W}×${f1(c.H)} đặt cạnh` : `CTN ${c.hb} x${c.n} đặt cạnh (${c.L}×${c.W}×${c.H})`));
       L.push(`  ${p.j + 1}-${p.i + 1}: ${parts.length ? parts.join(" + ") + " = " + f1(stackH(p) + p.cartH) : "trống"} / ${f1(p.hmax)}${p.std ? ` (+${p.std} TC)` : ""}${sd.length ? "; " + sd.join(", ") : ""}`);
     }
     for (const d of U.decks || []) L.push(`  Dãy ${d.j + 1} tầng xoay (đặt ngang ${d.a}×${d.b}, cách mép ${f1(d.y0)} cm): ${d.slots.map((t: any[]) => t.map((q: any) => `${q.hb} ${f1(q.H)}`).join(" + ") + " = " + f1(deckTop(d, t))).join(" | ")} / ${f1(d.c)}`);
