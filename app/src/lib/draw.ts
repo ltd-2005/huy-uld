@@ -30,7 +30,7 @@ export function prepare(r: any) {
   const cnt: Record<string, number> = {};
   for (const U of r.Us) {
     cnt[U.type] = (cnt[U.type] || 0) + 1; U.no = cnt[U.type]; U.name = `${CT[U.type].name} ${U.no}`;
-    U.y0s = []; for (let j = 0; j < U.ny; j++) U.y0s.push(j < Math.ceil(U.ny / 2) ? j * U.sy : U.Y - (U.ny - j) * U.sy);
+    U.rows = U.rows && U.rows.length ? U.rows : [{ y0: 0, y1: U.Y }];
     layout(U);
     U.pv = 0; U.cv = 0;
     for (const p of U.pos) { for (const q of p.stack) U.pv += (q.L * q.W * q.H) / 1e6; for (const c of p.cart) U.cv += c.cbm || 0; for (const c of p.side || []) { if (c.pal) U.pv += c.cbm || 0; else U.cv += c.cbm || 0; } }
@@ -42,36 +42,14 @@ export function prepare(r: any) {
   }
   return r;
 }
+// vị trí trên hình = đúng tọa độ engine đã đặt (sàn tự do, không còn lưới ô)
 function layout(U: any) {
-  const half = Math.ceil(U.nx / 2), hy = Math.ceil(U.ny / 2);
-  for (let j = 0; j < U.ny; j++) {
-    const ps = U.pos.filter((p: any) => p.j === j);
-    let cur = 0;
-    for (const p of ps.filter((p: any) => p.i < half).sort((a: any, b: any) => a.i - b.i)) { const w = Math.max(p.x1 - p.x0, p.a || 0); p.dx = cur; p.dw = w; cur += w; }
-    cur = X;
-    for (const p of ps.filter((p: any) => p.i >= half).sort((a: any, b: any) => b.i - a.i)) { const w = Math.max(p.x1 - p.x0, p.a || 0); cur -= w; p.dx = cur; p.dw = w; }
-  }
-  // Close the leftover gap between the left and right columns: push the columns together and
-  // split the spare width evenly between the two outer edges (keeps the load centred).
-  // Moving toward the centre never lowers the ceiling of any contour (A1/A2 bevel at both ends).
-  const gapOf = (ps: any[]) => { const l = ps.filter((p: any) => p.i < half), r = ps.filter((p: any) => p.i >= half);
-    return Math.max(0, (r.length ? Math.min(...r.map((p: any) => p.dx)) : X) - (l.length ? Math.max(...l.map((p: any) => p.dx + p.dw)) : 0)); };
-  const span = U.pos.some((p: any) => p.m > 1);
-  const lanes = [...Array(U.ny).keys()].map((j) => U.pos.filter((p: any) => p.j === j || (span && j > p.j && j < p.j + p.m)));
-  const gAll = Math.min(...lanes.map(gapOf));
-  lanes.forEach((ps, j) => { const g = span ? gAll : gapOf(ps); if (g < 0.5) return;
-    for (const p of U.pos.filter((p: any) => p.j === j)) { const hasL = ps.some((q: any) => q.i < half), hasR = ps.some((q: any) => q.i >= half);
-      const sh = hasL && hasR ? g / 2 : 0; p.dx += p.i < half ? sh : -sh; } });
-  for (const p of U.pos) {
-    const a = p.stack.length ? p.a : p.x1 - p.x0;
-    p.ox = p.i < half ? p.dx : p.dx + p.dw - a; p.oa = a;
-    p.ob = p.stack.length ? p.b : p.y1 - p.y0; p.oy = p.j < hy ? p.y0 : p.y1 - p.ob;
-  }
+  for (const p of U.pos) { p.oa = p.a || p.x1 - p.x0; p.ob = p.b || p.y1 - p.y0; p.ox = p.x0; p.oy = p.y0; }
 }
 export const deckItems = (U: any): any[] => (U.decks || []).flatMap((d: any) => d.slots.flat());
 export const deckTop = (d: any, t: any[]) => d.z + t.reduce((s: number, q: any) => s + q.H, 0);
 export const upX = (q: any, p: any) => (q.rot !== undefined ? (q.rot ? q.W : q.L) : q.L <= p.oa + 2 && q.W <= p.ob + 2 ? q.L : q.W);
-export const laneLimit = (U: any, j: number) => { const own = U.pos.filter((p: any) => p.j === j && p.m === 1), all = own.length ? own : U.pos.filter((p: any) => j >= p.j && j < p.j + p.m); return all.length ? Math.min(...all.map((p: any) => p.hmax)) : U.T.top; };
+export const laneLimit = (U: any, j: number) => { const all = U.pos.filter((p: any) => p.j === j); return all.length ? Math.min(...all.map((p: any) => p.hmax)) : U.T.top; };
 
 function box(x: number, y: number, w: number, h: number, c: string, l: string, hh: string, ns: boolean) {
   const t = onFill(c);
@@ -82,12 +60,12 @@ function box(x: number, y: number, w: number, h: number, c: string, l: string, h
   return s;
 }
 export function elevSVG(U: any, j: number, col: (h: string) => string, std: number[]) {
-  const T = U.T, top = T.top, y0 = U.y0s[j], y1 = y0 + U.sy;
+  const T = U.T, top = T.top, y0 = U.rows[j].y0, y1 = U.rows[j].y1;
   let pr = "", pl = "";
   for (let x = 0; x <= X; x += 2) { const c = E.minCeil(T, x, x, y0, y1); pr += `L${x} ${top - c}`; pl += (x ? "L" : "M") + x + " " + (top - c + U.clr); }
   let s = `<path d="M0 ${top}${pr}L${X} ${top}Z" fill="${CARD}" stroke="${ACC}" stroke-width="1.6"/><path d="${pl}" fill="none" stroke="${RED}" stroke-width="1.1" stroke-dasharray="6 4"/><line x1="-6" y1="${top}" x2="${X + 6}" y2="${top}" stroke="${SIL}" stroke-width="4"/>`;
   const [sL, sW, sH] = std;
-  for (const p of U.pos.filter((p: any) => j >= p.j && j < p.j + p.m)) {
+  for (const p of U.pos.filter((p: any) => p.j === j)) {
     let y = top; const bx = p.ox, ba = p.oa;
     const sk0 = p.stack.length ? p.stack[0].sk || 0 : 0; if (sk0) { y -= sk0; s += skidSvg(bx, y, ba, sk0); }
     for (const c of (p.side || []).filter((c: any) => !c.pal)) { const G = sideGrid(c); const pal = !!c.pal;
@@ -108,7 +86,10 @@ export function elevSVG(U: any, j: number, col: (h: string) => string, std: numb
       if (pal || (ext >= 30 && hh >= 13)) s += `<text x="${x0 + ext / 2}" y="${yy + hh - 4}" text-anchor="middle" font-size="9.5" font-weight="600" fill="${back ? INK : onFill(col(c.hb))}">${pal ? esc(short(c.hb)) + " " + f1(c.H) : "×" + c.n}${back ? " (sau)" : ""}</text>`; }
     const cw = p.x1 - p.x0;
     const sw = p.stack.length ? Math.min(ba, sL <= ba + 2 ? sL : sW) : Math.min(cw, sL <= cw ? sL : sW);
-    for (let k = 0; k < p.std; k++) { y -= sH; s += `<rect x="${bx + (ba - sw) / 2 + 1}" y="${y}" width="${sw - 2}" height="${sH}" fill="none" stroke="${MUT}" stroke-width="1.2" stroke-dasharray="5 4"/><text x="${bx + ba / 2}" y="${y + sH / 2 + 4}" text-anchor="middle" font-size="10" fill="${MUT}">kiện TC</text>`; }
+    // kiện chuẩn: số tầng theo chiều cao; trên ô sàn trống rộng thì vẽ đủ số kiện theo chiều 318
+    const nAcross = p.stack.length ? 1 : Math.max(1, Math.min(p.stdPer || 1, Math.floor(cw / sw)));
+    const sx0 = bx + (ba - nAcross * sw) / 2;
+    for (let k = 0; k < (p.stdL ?? p.std); k++) { y -= sH; for (let c = 0; c < nAcross; c++) s += `<rect x="${sx0 + c * sw + 1}" y="${y}" width="${sw - 2}" height="${sH}" fill="none" stroke="${MUT}" stroke-width="1.2" stroke-dasharray="5 4"/><text x="${sx0 + c * sw + sw / 2}" y="${y + sH / 2 + 4}" text-anchor="middle" font-size="10" fill="${MUT}">kiện TC</text>`; }
     const used = stackH(p) + p.cartH;
     if ((p.stack.length || p.cart.length) && !p.deck) s += `<text x="${bx + ba / 2}" y="${top - used - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="${INK}" class="mono">${f1(used)}</text>`;
     if (j === p.j) s += `<text x="${bx + ba / 2}" y="${top + 16}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono">${p.j + 1}-${p.i + 1} · ${p.deck ? "tầng xoay ↻" : "dư " + f1(p.hmax - used)}</text>`;
@@ -165,7 +146,7 @@ export function topSVG(U: any, col: (h: string) => string) {
     const fs = Math.max(7.5, Math.min(10, f.w / 8, f.d / 3));
     s += `<text x="${f.x0 + f.w / 2}" y="${f.y0 + f.d / 2 + fs / 3}" text-anchor="middle" font-size="${fs}" font-weight="600" fill="${GOOD}" class="mono">${f1(f.w)}×${f1(f.d)}×${f1(f.h)}</text>`;
   }
-  for (let j = 0; j < U.ny; j++) { const cy = U.y0s[j] + U.sy / 2; s += `<text x="-8" y="${cy}" text-anchor="middle" font-size="10" fill="${MUT}" transform="rotate(-90 -8 ${cy})">Dãy ${j + 1}</text>`; }
+  for (let j = 0; j < U.rows.length; j++) { const cy = (U.rows[j].y0 + U.rows[j].y1) / 2; s += `<text x="-8" y="${cy}" text-anchor="middle" font-size="10" fill="${MUT}" transform="rotate(-90 -8 ${cy})">Dãy ${j + 1}</text>`; }
   s += `<text x="${X / 2}" y="${U.Y + 14}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono">318</text><text x="${X + 9}" y="${U.Y / 2}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono" transform="rotate(90 ${X + 9} ${U.Y / 2})">${U.Y}</text>`;
   return { vb: `-20 -6 ${X + 40} ${U.Y + 26}`, s };
 }
