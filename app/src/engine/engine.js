@@ -160,6 +160,41 @@ function bestPack(Us,pieces,over){
   const used=C.reduce((s,U)=>s+U.pos.filter(p=>p.stack.length).length,0);
   if(!best||un.length<best.un.length||(un.length===best.un.length&&used<best.used))best={Us:C,un,used}}
  return best}
+// ---- pallet nhỏ đặt cạnh: kiện nhỏ trên một kiện to thì dồn sát một bên, kiện nhỏ khác đứng vào phần còn lại ----
+// (vd 2 kiện 86×55 cạnh nhau trên mặt 120×100). Chỉ chạy sau khi đã chồng xong, cho kiện còn thừa.
+function palStrips(pos){
+ if(pos.deck||pos.stack.length<2)return [];
+ const A0=pos.a||(pos.x1-pos.x0),B0=pos.b||(pos.y1-pos.y0),out=[];
+ let SA=A0,SB=B0,z=pos.stack[0].sk||0;
+ for(let k=0;k<pos.stack.length;k++){const q=pos.stack[k];
+  if(q.sx||q.sy)break;
+  if(k>0&&!pos.stack[k-1].ns){
+   const h=pos.hmax-z;
+   for(const [ua,ub] of [[q.L,q.W],[q.W,q.L]]){if(ua>SA+2||ub>SB+2)continue;
+    if(SA-ua>=20)out.push({k,ua,ub,w:SA-ua,d:SB,dx:(SA-(SA-ua))/2,dy:0,sx:-(SA-ua)/2,sy:0,z,h});
+    if(SB-ub>=20)out.push({k,ua,ub,w:SA,d:SB-ub,dx:0,dy:(SB-(SB-ub))/2,sx:0,sy:-(SB-ub)/2,z,h})}}
+  const ua=q.L<=A0+2&&q.W<=B0+2?q.L:q.W,ub=ua===q.L?q.W:q.L;
+  if(k>0){SA=Math.min(ua,SA);SB=Math.min(ub,SB)}else{SA=Math.min(SA,pos.a||SA);SB=Math.min(SB,pos.b||SB)}
+  z+=q.H}
+ return out}
+function sidePallets(Us,unP){
+ const left=[...unP].sort((a,b)=>b.L*b.W*b.H-a.L*a.W*a.H);const rest=[];
+ for(const p of left){let best=null;
+  for(const U of Us){if(U.kg+p.kg>U.max+1e-6)continue;
+   if(p.keep&&U.groups.size&&!U.groups.has(p.grp)&&Us.some(V=>V.groups.has(p.grp)))continue;
+   for(const pos of U.pos)for(const t of palStrips(pos)){
+    if(p.H>t.h+1e-6)continue;
+    const fit=(p.L<=t.w+1e-6&&p.W<=t.d+1e-6)||(p.W<=t.w+1e-6&&p.L<=t.d+1e-6);if(!fit)continue;
+    const waste=t.w*t.d*t.h-p.L*p.W*p.H;
+    if(!best||waste<best.waste)best={U,pos,t,waste}}}
+  if(!best){rest.push(p);continue}
+  const {U,pos,t}=best;
+  // dồn kiện ở tầng k (và mọi kiện phía trên nó, vốn nằm gọn trong mặt kiện k) sát một bên
+  pos.stack=pos.stack.map((q,k)=>k<t.k?q:{...q,sx:t.sx,sy:t.sy,...(k===t.k?{rot:t.ua!==q.L}:{})});
+  const L=p.L<=t.w+1e-6&&p.W<=t.d+1e-6?p.L:p.W,W=L===p.L?p.W:p.L;
+  (pos.side||(pos.side=[])).push({sid:'p'+t.k,pal:1,hb:p.hb,mb:p.mb,keep:p.keep,n:1,L,W,H:p.H,kg:p.kg,per:1,dx:t.dx,dy:t.dy,w:t.w,d:t.d,z:t.z,cbm:p.L*p.W*p.H/1e6,id:p.id,grp:p.grp});
+  U.kg+=p.kg;U.groups.add(p.grp)}
+ return rest}
 // ---- cartons ----
 function topDims(pos){if(pos.stack.length){const t=pos.stack[pos.stack.length-1];return [Math.min(t.L,pos.a||t.L),Math.min(t.W,pos.b||t.W),t]}return [pos.x1-pos.x0,pos.y1-pos.y0,null]}
 // cartons may be turned any way up (pallets never are): try each side as the height
@@ -172,7 +207,9 @@ function sideStrips(pos){
  if(pos.deck||pos.stack.length<2)return [];
  const A0=pos.a||(pos.x1-pos.x0),B0=pos.b||(pos.y1-pos.y0),out=[];
  let SA=A0,SB=B0,z=pos.stack[0].sk||0;
+ let off=false;
  pos.stack.forEach((q,k)=>{
+  if(off||q.sx||q.sy){off=true;return}
   if(k===0){z+=q.H;return}
   const ua=q.L<=A0+2&&q.W<=B0+2?q.L:q.W,ub=ua===q.L?q.W:q.L,low=pos.stack[k-1];
   const h=k===pos.stack.length-1?pos.hmax-z:q.H;
@@ -388,6 +425,7 @@ function runOnce(defs,groups,cgs,opt,slot,cvol){
   if(!done)done=bestPack(Us,g.pieces,true);
   merge(done,g.key);
   unP.push(...done.un)}
+ if(unP.length){const left=sidePallets(Us,unP);unP.length=0;unP.push(...left)}
  const cr=placeCartons(Us,cgs.map(c=>({...c})),opt,cvol);
  const std=countStd(Us,opt);
  const used=Us.filter(U=>U.pos.some(q=>q.stack.length||q.cart.length)||U.decks.length).length;
@@ -403,5 +441,5 @@ function runOnce(defs,groups,cgs,opt,slot,cvol){
  return {Us,unP,unC:cr.un,mix:0,brk,std,used,inW2,score}}
 
 
-return {plan,CT,X,minCeil,stackH,fitsOn,gy};
+return {plan,CT,X,minCeil,stackH,fitsOn,gy,contourVol};
 }

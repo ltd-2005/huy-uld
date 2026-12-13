@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, RotateCcw, Ship } from "lucide-react";
 import { Stepper } from "@/components/uld/db";
-import { CT, TYPES, type State } from "@/lib/plan";
+import { CT, TYPES, TEMPLATES, contourCBM, cargoTotals, type State } from "@/lib/plan";
 import { sectionSVG } from "@/lib/draw";
 import { cn } from "@/lib/utils";
 
@@ -21,20 +21,48 @@ export function UldPicker({ S, set }: P) {
   const chosen = TYPES.filter((t) => qty(t) > 0);
   const total = chosen.reduce((a, t) => a + qty(t), 0);
   const [more, setMore] = useState(false);
+  const apply = (q: Record<string, number>) => set((s) => ({ ...s, ulds: TYPES.map((t) => ({ type: t, qty: q[t] || 0, max: CT[t].kg })) }));
+  const isTpl = (q: Record<string, number>) => TYPES.every((t) => qty(t) === (q[t] || 0));
+  const clr = S.opt.clr || 0;
+  const cap = chosen.reduce((a, t) => a + qty(t) * contourCBM(t, clr), 0);
+  const capKg = chosen.reduce((a, t) => a + qty(t) * (+(get(t)?.max ?? CT[t].kg) || 0), 0);
+  const cg = cargoTotals(S.rows);
+  const f2 = (v: number) => v.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const fill = cap ? cg.cbm / cap : 0;
+  const hint = !total ? "" : cg.cbm > cap ? "Hàng nhiều hơn dung tích các mâm đã chọn, chắc chắn thiếu chỗ." : fill > 0.8 ? "Hàng chiếm trên 80% dung tích, dễ bị thiếu chỗ vì khó xếp kín." : capKg && cg.kg > capKg ? "Hàng nặng hơn tổng tải các mâm, sẽ thiếu tải." : "";
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       <div>
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <span className="label mr-1">Mẫu nhanh</span>
+          {TEMPLATES.map((tp) => { const n = Object.values(tp.q).reduce((a, b) => a + b, 0), on = isTpl(tp.q); return (
+            <button key={tp.name} type="button" onClick={() => apply(tp.q)} aria-pressed={on} title={TYPES.filter((t) => tp.q[t]).map((t) => `${tp.q[t]} ${CT[t].name}`).join(" · ")}
+              className={cn("btn btn-line", on && "!border-ink bg-hover font-semibold")}><Ship />{tp.name}<span className="num text-mut">{n}</span></button>); })}
+          <button type="button" className="btn btn-ghost" onClick={() => apply({})} disabled={!total}><RotateCcw />Đặt lại mâm</button>
+        </div>
         <div className="mb-3 flex items-center justify-between gap-2 border-b border-line pb-1.5"><h2 className="text-[13px] font-semibold text-ink-2">Loại mâm<span className="font-normal text-mut"> · {total ? `đã chọn ${total}` : "chưa chọn"}</span></h2></div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-3">
           {TYPES.map((t) => { const G0 = sectionSVG(CT[t], 0); const G = { vb: G0.vb, s: G0.s.replace(/<text[^>]*>[^<]*<\/text>/g, "").replace(/stroke-dasharray="5 4"/g, 'opacity="0"').replace(/stroke-width="1.6"/g, 'stroke-width="6"') }; const q = qty(t); return (
-            <button key={t} onClick={() => setSel(t)} aria-pressed={sel === t}
-              className={cn("card press p-3 text-left", sel === t && "!border-acc bg-acc-soft !shadow-none")}>
-              <svg viewBox={G.vb} className="h-14 w-full" aria-hidden="true" dangerouslySetInnerHTML={{ __html: G.s }} />
-              <div className="mt-2 flex items-center justify-between gap-1"><span className="display text-[15px] font-semibold">{CT[t].name}</span>
-                {q > 0 && <span className="num rounded-full bg-ink px-2 text-[12px] font-semibold text-bg">×{q}</span>}</div>
-              <span className="num text-[12px] text-mut">cao {CT[t].top} · {CT[t].kg.toLocaleString("vi-VN")} kg{CT[t].Y !== 244 ? ` · đế ${CT[t].Y}` : ""}</span>
-            </button>); })}
+            <div key={t} className={cn("card flex flex-col p-3", sel === t && "!border-acc bg-acc-soft !shadow-none", q > 0 && sel !== t && "!border-[var(--line-strong)]")}>
+              <button type="button" onClick={() => setSel(t)} aria-pressed={sel === t} aria-label={`Xem ${CT[t].name}`} className="press -m-1 rounded-lg p-1 text-left">
+                <svg viewBox={G.vb} className="h-14 w-full" aria-hidden="true" dangerouslySetInnerHTML={{ __html: G.s }} />
+                <span className="mt-2 block display text-[15px] font-semibold">{CT[t].name}</span>
+                <span className="num block text-[12px] text-mut">cao {CT[t].top} · {CT[t].kg.toLocaleString("vi-VN")} kg{CT[t].Y !== 244 ? ` · đế ${CT[t].Y}` : ""}</span>
+              </button>
+              <div className="mt-2.5 flex items-center justify-between rounded-lg border border-[var(--field-line)] bg-surface">
+                <button type="button" className="press px-2.5 py-1 text-[16px] text-ink-2 hover:bg-hover disabled:opacity-40" aria-label={`Bớt 1 ${CT[t].name}`} disabled={!q} onClick={() => upd(t, "qty", Math.max(0, q - 1))}>−</button>
+                <input className="num w-10 bg-transparent py-1 text-center text-[15px] font-semibold outline-none" type="number" min="0" value={q} aria-label={`Số mâm ${CT[t].name}`} style={{ color: q ? "var(--ink)" : "var(--mut)" }}
+                  onFocus={() => setSel(t)} onChange={(e) => upd(t, "qty", Math.max(0, Math.round(+e.target.value || 0)))} />
+                <button type="button" className="press px-2.5 py-1 text-[16px] text-ink-2 hover:bg-hover" aria-label={`Thêm 1 ${CT[t].name}`} onClick={() => { upd(t, "qty", q + 1); setSel(t); }}>+</button>
+              </div>
+            </div>); })}
         </div>
+        {total > 0 && cg.cbm > 0 && <div className="mt-4 rounded-xl border border-line p-3.5">
+          <div className="flex items-baseline justify-between gap-2 text-[13.5px]"><span className="text-ink-2">Hàng so với dung tích mâm</span><span className="num font-semibold text-ink">{f2(cg.cbm)} / {f2(cap)} CBM</span></div>
+          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-sunken"><div className={cn("h-full rounded-full", fill > 1 ? "bg-pen" : fill > 0.8 ? "bg-[#c98a12]" : "bg-good")} style={{ width: `${Math.min(100, fill * 100)}%` }} /></div>
+          {cg.kg > 0 && <div className="mt-2 flex items-baseline justify-between gap-2 text-[13px] text-ink-2"><span>Tải</span><span className="num">{cg.kg.toLocaleString("vi-VN")} / {capKg.toLocaleString("vi-VN")} kg</span></div>}
+          {hint && <p className="mt-2 text-[13px] text-pen">{hint}</p>}
+        </div>}
         <p className="mt-4 text-[13.5px] text-ink-2">{total ? <>Sẽ dùng <b className="num font-semibold text-ink">{total}</b> mâm: {chosen.map((t) => `${qty(t)} ${CT[t].name}`).join(" · ")}.</> : <span className="text-mut">Chưa chọn mâm nào. Bấm một loại rồi tăng số lượng.</span>}</p>
       </div>
       <div className="card self-start p-5 lg:sticky lg:top-20">

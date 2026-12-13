@@ -8,8 +8,8 @@ import { cn } from "@/lib/utils";
 const Svg = ({ g, label }: { g: { vb: string; s: string }; label: string }) => <svg viewBox={g.vb} className="block h-auto w-full" role="img" aria-label={label} dangerouslySetInnerHTML={{ __html: g.s }} />;
 
 export function Summary({ r, std }: { r: any; std: number[] }) {
-  const placedP = r.Us.reduce((s: number, U: any) => s + U.pos.reduce((a: number, p: any) => a + p.stack.length, 0) + deckItems(U).length, 0);
-  const placedC = r.Us.reduce((s: number, U: any) => s + U.pos.reduce((a: number, p: any) => a + p.cart.reduce((b: number, c: any) => b + (c.fluid ? 0 : c.n), 0) + (p.side || []).reduce((b: number, c: any) => b + c.n, 0), 0), 0) + (r.fluidN || 0) - r.unC.filter((c: any) => c.fluid).length;
+  const placedP = r.Us.reduce((s: number, U: any) => s + U.pos.reduce((a: number, p: any) => a + p.stack.length + (p.side || []).filter((c: any) => c.pal).length, 0) + deckItems(U).length, 0);
+  const placedC = r.Us.reduce((s: number, U: any) => s + U.pos.reduce((a: number, p: any) => a + p.cart.reduce((b: number, c: any) => b + (c.fluid ? 0 : c.n), 0) + (p.side || []).reduce((b: number, c: any) => b + (c.pal ? 0 : c.n), 0), 0), 0) + (r.fluidN || 0) - r.unC.filter((c: any) => c.fluid).length;
   const kg = r.Us.reduce((s: number, U: any) => s + U.kg, 0);
   const items: [string, string, string][] = [
     [`${r.used}/${r.Us.length}`, "Mâm có hàng", ""],

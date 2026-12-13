@@ -132,3 +132,21 @@ export function splitDims(txt: string, pre = "HB", start = 1): SplitRow[] {
   }
   return out;
 }
+
+/** ULD sets Đạt uses per aircraft (39 mâm each) */
+export const TEMPLATES: { name: string; q: Record<string, number> }[] = [
+  { name: "Tàu xịn", q: { Q7: 22, Q6: 5, A1: 1, A2: 1, Q7T: 1, W2: 9 } },
+  { name: "Tàu đểu", q: { Q7: 20, Q6: 7, A1: 1, A2: 1, Q7T: 1, W2: 9 } },
+];
+const CV: Record<string, number> = {};
+export const contourCBM = (t: string, clr = 0) => (CV[t + "|" + clr] ??= E.contourVol(CT[t], clr));
+/** cargo volume and weight from the input rows */
+export function cargoTotals(rows: Row[]) {
+  let cbm = 0, kg = 0, pcs = 0;
+  for (const r of rows) {
+    const n = +r.pcs || 0, L = +r.L || 0, W = +r.W || 0, H = +r.H || 0;
+    if (!(r.hb || "").trim() && !n) continue;
+    cbm += L > 0 && W > 0 && H > 0 ? (L * W * H * n) / 1e6 : +r.vol || 0; kg += +r.kg || 0; pcs += n;
+  }
+  return { cbm, kg, pcs };
+}
