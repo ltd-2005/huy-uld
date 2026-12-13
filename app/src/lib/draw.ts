@@ -129,7 +129,7 @@ export function topSVG(U: any, col: (h: string) => string) {
     const lines: [string, number][] = [];
     for (const c of [...p.cart].reverse()) lines.push(["CTN " + short(c.hb) + (c.fluid ? " " + f2(c.cbm || 0) + " CBM" : " ×" + c.n), 0]);
     for (const q of [...p.stack].reverse()) lines.push([short(q.hb) + " " + f1(q.H), 0]);
-    for (const c of p.side || []) lines.push([c.pal ? "+ " + short(c.hb) + " " + f1(c.H) + " cạnh" : "+ CTN " + short(c.hb) + " ×" + c.n + " cạnh", 0]);
+    for (const c of p.side || []) lines.push([c.pal ? "+ " + short(c.hb) + " " + f1(c.H) + " cạnh" : "+ CTN " + short(c.hb) + " ×" + c.n + (c.top ? "" : " cạnh"), 0]);
     const skx = p.stack.length ? p.stack[0].sk || 0 : (p.cart[0] && p.cart[0].sk) || 0; if (skx) lines.push(["giá " + skx, 0]);
     if (p.stack.length || p.cart.length) lines.push(["= " + f1(stackH(p) + p.cartH) + " / " + f1(p.hmax), 1]);
     if (p.std) lines.push(["+" + p.std + " kiện TC", 2]);
@@ -186,7 +186,7 @@ export function planText(r: any) {
     for (const p of [...U.pos].sort((a: any, b: any) => a.j - b.j || a.i - b.i)) {
       const sk1 = p.stack.length ? p.stack[0].sk || 0 : 0;
       const parts = (sk1 ? [`giá ${sk1}`] : []).concat(p.stack.map((q: any) => `${q.hb} ${f1(q.H)}`)).concat(p.cart.map((c: any) => (c.fluid ? `CTN ${c.hb} ${f2(c.cbm || 0)} CBM` : `CTN ${c.hb} x${c.n}`)));
-      const sd = (p.side || []).map((c: any) => (c.pal ? `${c.hb} ${c.L}×${c.W}×${f1(c.H)} đặt cạnh` : `CTN ${c.hb} x${c.n} đặt cạnh (${c.L}×${c.W}×${c.H})`));
+      const sd = (p.side || []).map((c: any) => (c.pal ? `${c.hb} ${c.L}×${c.W}×${f1(c.H)} đặt cạnh` : `CTN ${c.hb} x${c.n} ${c.top ? "trên đầu chồng" : "đặt cạnh"} (${c.L}×${c.W}×${c.H})`));
       L.push(`  ${p.j + 1}-${p.i + 1}: ${parts.length ? parts.join(" + ") + " = " + f1(stackH(p) + p.cartH) : "trống"} / ${f1(p.hmax)}${p.std ? ` (+${p.std} TC)` : ""}${sd.length ? "; " + sd.join(", ") : ""}`);
     }
     for (const d of U.decks || []) L.push(`  Dãy ${d.j + 1} tầng xoay (đặt ngang ${d.a}×${d.b}, cách mép ${f1(d.y0)} cm): ${d.slots.map((t: any[]) => t.map((q: any) => `${q.hb} ${f1(q.H)}`).join(" + ") + " = " + f1(deckTop(d, t))).join(" | ")} / ${f1(d.c)}`);
