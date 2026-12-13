@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Loader2, ArrowRight, ArrowLeft, ClipboardList, Boxes, PackageCheck, Calculator, Moon, Sun, LayoutGrid, Box, Rows3, ListChecks, RotateCw } from "lucide-react";
-import { load, save, runPlan, DEMO, CT, type State } from "@/lib/plan";
+import { Loader2, ArrowRight, ArrowLeft, ClipboardList, Boxes, PackageCheck, Calculator, History, Moon, Sun, LayoutGrid, Box, Rows3, ListChecks, RotateCw } from "lucide-react";
+import { load, save, runPlan, DEMO, CT, loadHist, pushHist, clearHist, fix, type State, type Hist } from "@/lib/plan";
 import { prepare, PAL } from "@/lib/draw";
 import { installSmoothWheel, scrollToSection, ms as msd } from "@/lib/motion";
 import { RowsEditor } from "@/components/uld/Inputs";
 import { UldPicker } from "@/components/uld/Picker";
 import { Viewer3D } from "@/components/uld/Viewer";
 import { Summary, Warnings, UldCard, Tables, Verdict } from "@/components/uld/Results";
-import { Segmented, Section } from "@/components/uld/db";
+import { Segmented, Section, ConfirmButton } from "@/components/uld/db";
 import { cn } from "@/lib/utils";
 
 const RES: [string, string, any][] = [["tong-quan", "Tổng quan", LayoutGrid], ["mo-phong", "Mô phỏng 3D", Box], ["tung-mam", "Từng mâm", Rows3], ["doi-chieu", "Đối chiếu", ListChecks]];
@@ -49,9 +49,12 @@ export default function App() {
   const [step, setStep] = useState(1);
   const [dark, setDark] = useState(isDark);
   const [spy, setSpy] = useState(RES[0][0]);
+  const [hist, setHist] = useState<Hist[]>(loadHist); const [hOpen, setHOpen] = useState(false); const hRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (!hOpen) return; const f = (e: MouseEvent) => { if (hRef.current && !hRef.current.contains(e.target as Node)) setHOpen(false); }; const k = (e: KeyboardEvent) => { if (e.key === "Escape") setHOpen(false); }; addEventListener("mousedown", f); addEventListener("keydown", k); return () => { removeEventListener("mousedown", f); removeEventListener("keydown", k); }; }, [hOpen]);
   const lock = useRef<string | null>(null);
   const set = useCallback((f: (s: State) => State) => setS((s) => { const n = f(s); save(n); return n; }), []);
-  useEffect(() => { if (R) setStale(true); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [S]);
+  const skipStale = useRef(false);
+  useEffect(() => { if (skipStale.current) { skipStale.current = false; return; } if (R) setStale(true); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [S]);
   useEffect(() => installSmoothWheel(), []);
   useEffect(() => { const o = new MutationObserver(() => setDark(isDark())); o.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] }); return () => o.disconnect(); }, []);
 
@@ -74,11 +77,21 @@ export default function App() {
 
   const run = useCallback(async (st: State) => {
     setBusy(true);
-    const r = prepare(await runPlan({ rows: st.rows, ulds: st.ulds, opt: { ...st.opt, budget: 1200 } }));
+    const raw = await runPlan({ rows: st.rows, ulds: st.ulds, opt: { ...st.opt, budget: 1200 } });
+    { const nP = raw.palTotal - raw.unP.length, nC = (raw.unC || []).reduce((a: number, c: any) => a + (c.fluid ? 0 : c.n), 0);
+      const ul = st.ulds.filter((u) => +u.qty > 0).map((u) => `${u.qty} ${CT[u.type].name}`).join(" + ");
+      const hbs = new Set(st.rows.map((x) => (x.hb || "").trim()).filter(Boolean)).size;
+      setHist(pushHist(st, raw, `${ul} · ${hbs} HB · ${nP}/${raw.palTotal} pallet${nC ? ` · thiếu ${nC} carton` : ""} · ${raw.std} chỗ kiện chuẩn`)); }
+    const r = prepare(raw);
     setR(r); setBusy(false); setStale(false);
     setIters(`Đã thử ${r.iters.toLocaleString("vi-VN")} cách xếp trong ${(r.ms / 1000).toFixed(1)} giây.`);
     setCur((c) => (r.Us[c] && r.Us[c].has ? c : Math.max(0, r.Us.findIndex((U: any) => U.has))));
   }, []);
+  const openHist = (h: Hist) => {
+    skipStale.current = true; set(() => JSON.parse(JSON.stringify(h.S)));
+    const r = prepare(fix(JSON.parse(JSON.stringify(h.R)))); setR(r); setIters(`Mở lại lần tính lúc ${new Date(h.at).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}.`);
+    setCur(Math.max(0, r.Us.findIndex((U: any) => U.has))); setHOpen(false); setStep(3); scrollTo({ top: 0 }); setStale(false);
+  };
   const top = () => scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
   const go = (n: number) => { setStep(n); top(); };
   const showU = (i: number) => { setCur(i); jump("mo-phong"); };
@@ -118,6 +131,18 @@ export default function App() {
           {R && step === 3 && <nav className="hidden items-center gap-1 xl:flex" aria-label="Kết quả">
             {RES.map(([id, l, I]) => <NavItem key={id} small active={spy === id} icon={I} label={l} onClick={() => jump(id)} />)}
           </nav>}
+          <div ref={hRef} className="relative">
+            <button type="button" onClick={() => setHOpen((o) => !o)} aria-expanded={hOpen} className={cn("press inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13.5px] text-ink-2 hover:bg-hover hover:text-ink", hOpen && "bg-hover text-ink")}>
+              <History size={16} strokeWidth={1.8} /><span className="hidden sm:inline">Lịch sử</span>{hist.length > 0 && <span className="num text-[12px] text-mut">{hist.length}</span>}</button>
+            {hOpen && <div className="card fade-in absolute right-0 top-11 z-40 w-[min(420px,calc(100vw-24px))] p-2 shadow-[var(--shadow-pop)]">
+              <div className="flex items-center justify-between px-2 pb-1.5 pt-1"><span className="text-[13px] font-semibold text-ink-2">5 lần tính gần nhất · lưu trên máy này</span>
+                {hist.length > 0 && <ConfirmButton onConfirm={() => { clearHist(); setHist([]); }}>Xóa</ConfirmButton>}</div>
+              {hist.length ? <ul>{hist.map((h) => <li key={h.at}><button type="button" onClick={() => openHist(h)} className="press block w-full rounded-lg px-2 py-2 text-left hover:bg-hover">
+                <span className="num block text-[12.5px] text-mut">{new Date(h.at).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" })}</span>
+                <span className="block text-[14px] text-ink">{h.title}</span></button></li>)}</ul>
+                : <p className="px-2 py-3 text-[13.5px] text-ink-2">Chưa có lần tính nào. Mỗi lần bấm Đề xuất hoặc Tính lại sẽ được lưu ở đây.</p>}
+            </div>}
+          </div>
           <button type="button" onClick={() => setTheme(!dark)} aria-label={dark ? "Giao diện sáng" : "Giao diện tối"} title={dark ? "Giao diện sáng" : "Giao diện tối"}
             className="press inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink-2 hover:bg-hover hover:text-ink">{dark ? <Sun size={17} strokeWidth={1.8} /> : <Moon size={17} strokeWidth={1.8} />}</button>
         </div>

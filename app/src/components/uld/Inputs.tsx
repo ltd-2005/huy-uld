@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Plus, X as XIcon, ClipboardPaste, RotateCcw, ChevronDown } from "lucide-react";
-import { blank, parse, num as toNum, dimsOk, rowKind, type State, type Row } from "@/lib/plan";
+import { blank, parse, parseDimList, num as toNum, dimsOk, rowKind, type State, type Row } from "@/lib/plan";
 import { f2, nf } from "@/lib/draw";
 import { Tick, ConfirmButton } from "@/components/uld/db";
 import { cn } from "@/lib/utils";
@@ -35,22 +35,28 @@ export function RowsEditor({ S, set, onDemo }: P) {
   const norm = (k: keyof Row, v: string) => { if (!NUMK.has(k)) return v; const t = v.trim(); if (!t) return ""; const n = toNum(t); return n === null ? t : n; };
   const pasteBlock = (i: number, c0: number, t: string) => {
     const lines = t.replace(/\r/g, "").replace(/\n+$/, "").split("\n");
-    set((s) => {
-      const rows = s.rows.slice();
+    let added = 0;
+    {
+      const rows = S.rows.slice(); const out: Row[][] = [];
       lines.forEach((ln, k) => {
-        while (rows.length <= i + k) rows.push(blank());
-        const r: any = { ...rows[i + k] }; let c = c0;
+        const base: any = { ...(rows[i + k] || blank()) }; let c = c0; let extra: Row[] = [];
         for (const raw of ln.split("\t")) {
           if (c >= COLS.length) break; const v = raw.trim(); const m = v.match(DIMS);
-          if (m && c <= COLS.indexOf("L")) { c = Math.max(c, COLS.indexOf("L")); [r.L, r.W, r.H] = [toNum(m[1]), toNum(m[2]), toNum(m[3])]; c += 3; continue; }
-          r[COLS[c]] = norm(COLS[c], v); c++;
+          // "120*100*120*2PLT/86*55*86": one HB, several pieces; the count after the size is PCS (1 when a line has none)
+          const dl = c <= COLS.indexOf("L") && /[*×x]/.test(v) ? parseDimList(v) : null;
+          if (dl && dl.length === 1 && !dl[0].has && m) { c = Math.max(c, COLS.indexOf("L")); [base.L, base.W, base.H] = [toNum(m[1]), toNum(m[2]), toNum(m[3])]; if (!(+base.pcs > 0)) base.pcs = 1; c += 3; continue; }
+          if (dl) { const [f, ...rest] = dl; Object.assign(base, { L: f.L, W: f.W, H: f.H, pcs: f.has || !(+base.pcs > 0) ? f.n : base.pcs, vol: "" });
+            extra = rest.map((d) => ({ ...base, kg: "", L: d.L, W: d.W, H: d.H, pcs: d.n, vol: "" })); c = COLS.length; continue; }
+          base[COLS[c]] = norm(COLS[c], v); c++;
         }
-        rows[i + k] = r;
+        if (!String(base.hb).trim()) { base.hb = `HB${i + k + 1}`; extra = extra.map((x) => ({ ...x, hb: base.hb })); }
+        out.push([base, ...extra]); added += extra.length;
       });
-      return { ...s, rows };
-    });
+      rows.splice(i, Math.min(lines.length, Math.max(0, rows.length - i)), ...out.flat());
+      set((s) => ({ ...s, rows }));
+    }
     setSel({ r0: i, c0, r1: i + lines.length - 1, c1: Math.min(COLS.length - 1, c0 + Math.max(...lines.map((l) => l.split("\t").length)) - 1) });
-    setPasted(`Đã dán ${lines.length} dòng.`);
+    setPasted(`Đã dán ${lines.length} dòng${added ? `, tách thêm ${added} dòng cho HB có nhiều loại kiện` : ""}.`);
   };
   const fillSel = (v: string) => box && set((s) => ({ ...s, rows: s.rows.map((r, i) => { if (i < box.ra || i > box.rb) return r; const n: any = { ...r }; for (let c = box.ca; c <= box.cb; c++) n[COLS[c]] = norm(COLS[c], v); return n; }) }));
   const onCopy = (e: React.ClipboardEvent) => {
@@ -109,7 +115,7 @@ export function RowsEditor({ S, set, onDemo }: P) {
       </div>
       {open && (
         <div className="card rise mb-4 p-4">
-          <p className="mb-2 text-[13px] text-ink-2">Mỗi dòng một HB, cột theo thứ tự HB, PCS, Weight, Vol, L, W, H, MB (MB có thể bỏ). Cách nhau bằng Tab, chấm phẩy hoặc khoảng trắng; kích thước gõ 120x100x69 cũng được.</p>
+          <p className="mb-2 text-[13px] text-ink-2">Mỗi dòng một HB, cột theo thứ tự HB, PCS, Weight, Vol, L, W, H, MB (MB có thể bỏ). Cách nhau bằng Tab, chấm phẩy hoặc khoảng trắng; kích thước gõ 120x100x69 cũng được. Cũng dán được cột kích thước kiểu 120*100*120*2PLT, (38.2*7.2*68)*1, nhiều loại kiện một HB nối bằng "/": mỗi dòng thành một HB.</p>
           <textarea value={paste} onChange={(e) => setPaste(e.target.value)} className="field num min-h-[110px] text-[13.5px]" placeholder={"HB1\t7\t1260\t5.8\t120\t100\t69\tMB1\nHB8\t2\t30\t0.15\t49x39x40\tMB3"} />
           <div className="mt-2 flex flex-wrap items-center gap-2"><button className="btn btn-primary" onClick={() => doPaste(false)}>Thêm vào bảng</button><button className="btn btn-line" onClick={() => doPaste(true)}>Thay cả bảng</button><span className="text-[12.5px] text-mut">{msg}</span></div>
         </div>
