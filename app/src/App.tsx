@@ -27,8 +27,8 @@ function NavItem({ active, icon: Icon, label, meta, onClick, small }: { active?:
 function Logo() {
   return (
     <div className="flex items-center gap-2 px-2 py-1.5">
-      <span className="relative grid h-6 w-6 place-items-center rounded-[6px] bg-acc text-[13px] font-bold text-white dark:text-[#191918]">U<span className="absolute -right-[2px] -top-[2px] h-[7px] w-[7px] rounded-full bg-[#F6BF26]" /></span>
-      <span className="display hidden whitespace-nowrap text-[17px] font-semibold sm:inline">Xếp tải ULD</span>
+      <svg viewBox="0 0 64 64" className="h-6 w-6 shrink-0" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#2f4fb5"/><path d="M14 45V25l8-8h20l8 8v20" fill="none" stroke="#fff" strokeWidth="3.5" strokeLinejoin="round"/><rect x="19" y="33" width="12" height="12" rx="1" fill="#fff"/><rect x="33" y="33" width="12" height="12" rx="1" fill="#fff"/><rect x="24" y="22" width="16" height="10" rx="1" fill="#F6BF26"/><rect x="9" y="45" width="46" height="5" rx="1.5" fill="#fff"/></svg>
+      <span className="display hidden whitespace-nowrap text-[17px] font-semibold sm:inline">LOADING PLAN</span>
     </div>
   );
 }
