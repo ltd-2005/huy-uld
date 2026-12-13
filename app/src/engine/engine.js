@@ -275,7 +275,9 @@ function plan(input){
    const sc=cells/(U.nx*U.ny);rk.push({sc,c})}
   rk.sort((a,b)=>a.sc-b.sc);slot=rk[0].c;slots=[slot];
   // ô thứ hai: thử thêm lưới theo đúng đế pallet phổ biến nhất (phần dư ngang của dãy chỉ dùng được một lần)
-  for(const o of rk.slice(1))if(!slots.some(t=>t[0]===o.c[0]&&t[1]===o.c[1])){slots.push(o.c);break}}
+  for(const o of rk.slice(1))if(!slots.some(t=>t[0]===o.c[0]&&t[1]===o.c[1])){slots.push(o.c);break}
+  // luôn thử lưới 120×100 (đế pallet chuẩn): khi kiện nhỏ đông hơn, lưới theo kiện nhỏ làm pallet to bị bỏ lại
+  if(!slots.some(t=>t[0]===120&&t[1]===100))slots.push([120,100])}
  const defs=[];let n=0;for(const u of input.ulds){const q=Math.max(0,Math.round(+u.qty||0));for(let k=0;k<q;k++)defs.push({id:n++,type:u.type,max:+u.max||CT[u.type].kg,lbl:CT[u.type].name+' '+(k+1)})}
  const cvol={};const vt={};for(const d of defs){vt[d.type]=vt[d.type]??contourVol(CT[d.type],opt.clr);cvol[d.id]=vt[d.type]}
  const isW2=t=>t==='W2'||t==='W2S';const hasW2=defs.some(d=>isW2(d.type));
@@ -284,7 +286,9 @@ function plan(input){
  const groups=[...gm.values()];
  const cgs=ctn.map(c=>({...c})).sort((a,b)=>b.n*b.v-a.n*a.v);
  const R=rng(7);
- const gOrders=[groups,[...groups].sort((a,b)=>b.vol-a.vol)];
+ // kiện to/cao trước: lô có kiện lớn nhất xếp trước, kiện nhỏ lấp sau (Đạt: ưu tiên hết pallet cao, phần thừa là kiện nhỏ)
+ const big=g=>Math.max(...g.pieces.map(p=>p.L*p.W*p.H));
+ const gOrders=[[...groups].sort((a,b)=>big(b)-big(a)||b.vol-a.vol),groups,[...groups].sort((a,b)=>b.vol-a.vol)];
  const uOrders=[defs,[...defs].sort((a,b)=>CT[b.type].top-CT[a.type].top),[...defs].sort((a,b)=>CT[a.type].top-CT[b.type].top)];
  let best=null,it=0;const budget=opt.budget||1200;
  while(true){
@@ -377,7 +381,9 @@ function runOnce(defs,groups,cgs,opt,slot,cvol){
  let sp=0;const brk=[];for(const [hb,s] of split)if(s.size>1){sp+=s.size-1;brk.push(hb)}
  let inW2=0;for(const U of Us)if(isW2(U))for(const q of U.pos)for(const s of q.stack)if(s.w2)inW2++;
  let tOver=0;for(const U of Us)if(U.tall>U.tcap)tOver+=U.tall-U.tcap;
- const score=unP.length*1e6+unC*2e4+sp*5e4+used*1000-std*120-inW2*400+tOver*150;
+ // thà bỏ lại kiện nhỏ còn hơn kiện to: phạt theo thể tích (m³) cộng số kiện
+ let unV=0;for(const p of unP)unV+=p.L*p.W*p.H/1e6;
+ const score=unV*2e6+unP.length*3e5+unC*2e4+sp*5e4+used*1000-std*120-inW2*400+tOver*150;
  return {Us,unP,unC:cr.un,mix:0,brk,std,used,inW2,score}}
 
 
