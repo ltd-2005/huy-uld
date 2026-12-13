@@ -23,6 +23,7 @@ export function sideGrid(c: any) {
 export const short = (s: string) => (s.length > 11 ? s.slice(0, 10) + "…" : s);
 
 const v = (n: string) => `hsl(var(--${n}))`;
+const GOOD = "var(--good)";
 const INK = v("foreground"), MUT = v("muted-foreground"), CARD = v("card"), ACC = v("primary"), RED = "var(--pen)", SIL = v("silver");
 
 export function prepare(r: any) {
@@ -149,6 +150,12 @@ export function topSVG(U: any, col: (h: string) => string) {
     const tc = onFill(col(t[0].hb));
     ls.forEach((l, i) => { s += `<text x="${x + w / 2}" y="${yy + i * fs * 1.25}" text-anchor="middle" font-size="${fs}" ${i === ls.length - 1 ? 'font-weight="700"' : ""} fill="${tc}">${esc(l)}</text>`; });
   });
+  // empty floor regions (from the floor up): dashed green, with D×R×C
+  for (const f of freeBoxes(U).filter((f) => f.floor)) {
+    s += `<rect x="${f.x0 + 1.5}" y="${f.y0 + 1.5}" width="${f.w - 3}" height="${f.d - 3}" fill="${GOOD}" fill-opacity=".08" stroke="${GOOD}" stroke-width="1.4" stroke-dasharray="5 3"/>`;
+    const fs = Math.max(7.5, Math.min(10, f.w / 8, f.d / 3));
+    s += `<text x="${f.x0 + f.w / 2}" y="${f.y0 + f.d / 2 + fs / 3}" text-anchor="middle" font-size="${fs}" font-weight="600" fill="${GOOD}" class="mono">${f1(f.w)}×${f1(f.d)}×${f1(f.h)}</text>`;
+  }
   for (let j = 0; j < U.ny; j++) { const cy = U.y0s[j] + U.sy / 2; s += `<text x="-8" y="${cy}" text-anchor="middle" font-size="10" fill="${MUT}" transform="rotate(-90 -8 ${cy})">Dãy ${j + 1}</text>`; }
   s += `<text x="${X / 2}" y="${U.Y + 14}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono">318</text><text x="${X + 9}" y="${U.Y / 2}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono" transform="rotate(90 ${X + 9} ${U.Y / 2})">${U.Y}</text>`;
   return { vb: `-20 -6 ${X + 40} ${U.Y + 26}`, s };
@@ -177,4 +184,61 @@ export function planText(r: any) {
     for (const d of U.decks || []) L.push(`  Dãy ${d.j + 1} tầng xoay (đặt ngang ${d.a}×${d.b}, cách mép ${f1(d.y0)} cm): ${d.slots.map((t: any[]) => t.map((q: any) => `${q.hb} ${f1(q.H)}`).join(" + ") + " = " + f1(deckTop(d, t))).join(" | ")} / ${f1(d.c)}`);
   }
   return L.join("\n");
+}
+
+/** Everything a ULD holds as floor footprints with the height they reach. Pieces only ever sit on what is
+ *  under them, so each column is full from the floor up to its top: a height map is exact. */
+function footprints(U: any) {
+  const out: { x0: number; x1: number; y0: number; y1: number; top: number }[] = [];
+  const add = (cx: number, cy: number, w: number, d: number, top: number) => { if (w > 0 && d > 0 && top > 0) out.push({ x0: cx - w / 2, x1: cx + w / 2, y0: cy - d / 2, y1: cy + d / 2, top }); };
+  for (const p of U.pos) {
+    const a = p.oa, b = p.ob, cx = p.ox + a / 2, cy = p.oy + b / 2;
+    let y = p.stack.length ? p.stack[0].sk || 0 : (p.cart[0] && p.cart[0].sk) || 0; if (y) add(cx, cy, a, b, y);
+    p.stack.forEach((q: any, k: number) => { let w = a, d = b; if (k) { const ux = upX(q, p); w = ux; d = ux === q.L ? q.W : q.L; } y += q.H; add(cx + (q.sx || 0), cy + (q.sy || 0), w, d, y); });
+    for (const c of p.side || []) { const G = sideGrid(c); const w = Math.min(c.w, G.na * G.cl), d = Math.min(c.d, G.nb * G.cw); add(cx + c.dx, cy + c.dy, w, d, c.z + G.layers * c.H); }
+    for (const c of p.cart) {
+      if (c.volOnly) { y += c.h; add(cx, cy, a, b, y); continue; }
+      let cl = c.L, cw = c.W, na = Math.floor(a / cl), nb = Math.floor(b / cw);
+      if (Math.floor(a / c.W) * Math.floor(b / c.L) > na * nb) { cl = c.W; cw = c.L; na = Math.floor(a / cl); nb = Math.floor(b / cw); }
+      const layers = Math.ceil(c.n / Math.max(1, na * nb)); y += layers * c.H; add(cx, cy, Math.max(1, na) * cl, Math.max(1, nb) * cw, y);
+    }
+  }
+  for (const dk of U.decks || []) dk.slots.forEach((t: any[], k: number) => { const h = t.reduce((s: number, q: any) => s + q.H, dk.z); add(dk.x0 + k * dk.a + dk.a / 2, dk.y0 + dk.b / 2, dk.a, dk.b, h); });
+  return out;
+}
+export type FreeBox = { x0: number; y0: number; w: number; d: number; z: number; h: number; cbm: number; floor: boolean };
+/** Every empty region worth looking at (floor gaps, gaps beside stacks, under the step, stack tops), as boxes:
+ *  greedily take the biggest box that fits under the contour, mark it used, repeat. */
+export function freeBoxes(U: any, minSide = 15, minCbm = 0.02): FreeBox[] {
+  const T = U.T, Y = U.Y, clr = U.clr || 0, F = footprints(U);
+  const xs = new Set<number>([0, X]), ys = new Set<number>([0, Y]);
+  const r = (v: number) => Math.round(v * 10) / 10;
+  for (const f of F) { xs.add(r(Math.max(0, f.x0))); xs.add(r(Math.min(X, f.x1))); ys.add(r(Math.max(0, f.y0))); ys.add(r(Math.min(Y, f.y1))); }
+  for (const z of T.z || []) for (let v = 0; v <= 400; v += 10) { if (T.ax === "y") { if (v >= z[2] && v <= z[3]) ys.add(v); } else if (v >= z[0] && v <= z[1]) xs.add(v); }
+  const gx = [...xs].filter((v) => v >= 0 && v <= X).sort((a, b) => a - b), gy = [...ys].filter((v) => v >= 0 && v <= Y).sort((a, b) => a - b);
+  const nx = gx.length - 1, ny = gy.length - 1;
+  const top: number[][] = [], cap: number[][] = [];
+  for (let i = 0; i < nx; i++) { top.push([]); cap.push([]);
+    const mx = (gx[i] + gx[i + 1]) / 2;
+    for (let j = 0; j < ny; j++) { const my = (gy[j] + gy[j + 1]) / 2; let t = 0;
+      for (const f of F) if (mx > f.x0 && mx < f.x1 && my > f.y0 && my < f.y1 && f.top > t) t = f.top;
+      top[i].push(t); cap[i].push(E.minCeil(T, gx[i], gx[i + 1], gy[j], gy[j + 1]) - clr); } }
+  const out: FreeBox[] = [];
+  for (let it = 0; it < 16; it++) {
+    let best: any = null;
+    const cmx = new Array(ny), cmn = new Array(ny);
+    for (let i0 = 0; i0 < nx; i0++) { cmx.fill(0); cmn.fill(1e9);
+      for (let i1 = i0; i1 < nx; i1++) { const w = gx[i1 + 1] - gx[i0];
+        for (let j = 0; j < ny; j++) { if (top[i1][j] > cmx[j]) cmx[j] = top[i1][j]; if (cap[i1][j] < cmn[j]) cmn[j] = cap[i1][j]; }
+        if (w < minSide) continue;
+        for (let j0 = 0; j0 < ny; j0++) { let b = 0, c = 1e9;
+          for (let j1 = j0; j1 < ny; j1++) { if (cmx[j1] > b) b = cmx[j1]; if (cmn[j1] < c) c = cmn[j1]; const h = c - b; if (h < minSide) break;
+            const d = gy[j1 + 1] - gy[j0]; if (d < minSide) continue; const v = w * d * h;
+            if (!best || v > best.v) best = { v, i0, i1, j0, j1, b, c }; } } } }
+    if (!best || best.v / 1e6 < minCbm) break;
+    const { i0, i1, j0, j1, b, c } = best;
+    out.push({ x0: gx[i0], y0: gy[j0], w: r(gx[i1 + 1] - gx[i0]), d: r(gy[j1 + 1] - gy[j0]), z: r(b), h: r(c - b), cbm: best.v / 1e6, floor: b < 1 });
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) top[i][j] = Math.max(top[i][j], c);
+  }
+  return out;
 }
