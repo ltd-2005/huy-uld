@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Plus, X as XIcon, ClipboardPaste, RotateCcw, ChevronDown } from "lucide-react";
 import { blank, parse, num as toNum, dimsOk, rowKind, type State, type Row } from "@/lib/plan";
 import { f2, nf } from "@/lib/draw";
@@ -21,39 +21,74 @@ export function RowsEditor({ S, set, onDemo }: P) {
     set((s) => ({ ...s, rows: rep || (s.rows.length === 1 && !s.rows[0].hb && !s.rows[0].pcs) ? rs : [...s.rows, ...rs] }));
     setMsg(`Đã thêm ${rs.length} dòng.`); setPaste("");
   };
-  const num = (r: Row, i: number, k: keyof Row, w: string, ph?: string, off?: boolean, need?: boolean) => (
-    <td className={cn("px-1 py-1", w)}><input {...cell(i, k)} className={cn("tbl-in", off && "opacity-40", need && "need")} type="number" step="any" min="0" value={off ? "" : (r[k] as any)} disabled={off} placeholder={off ? "–" : ph} aria-label={String(k)} onChange={(e) => upd(i, k, e.target.value)} /></td>
-  );
-  const th = "label px-1 pb-2 pt-3 font-semibold";
-  const pasteAt = (i: number, col: keyof Row, e: React.ClipboardEvent<HTMLInputElement>) => {
-    const t = e.clipboardData.getData("text").replace(/\r/g, "").replace(/\n+$/, "");
-    if (!/[\n\t]/.test(t)) return; // one value: let the input take it as usual
-    e.preventDefault();
-    const lines = t.split("\n"); const c0 = COLS.indexOf(col);
+  // ---- spreadsheet grid: click/drag/shift-click or click a header to select, Ctrl+C / Ctrl+V whole columns ----
+  type Sel = { r0: number; c0: number; r1: number; c1: number };
+  const [sel, setSel] = useState<Sel | null>(null);
+  const drag = useRef(false); const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => { const up = () => { drag.current = false; }; addEventListener("mouseup", up); return () => removeEventListener("mouseup", up); }, []);
+  const box = sel && { ra: Math.min(sel.r0, sel.r1), rb: Math.max(sel.r0, sel.r1), ca: Math.min(sel.c0, sel.c1), cb: Math.max(sel.c0, sel.c1) };
+  const multi = !!box && (box.ra !== box.rb || box.ca !== box.cb);
+  const inSel = (i: number, c: number) => !!box && i >= box.ra && i <= box.rb && c >= box.ca && c <= box.cb;
+  const focusCell = (i: number, c: number) => { const go = () => { const el = document.querySelector(`[data-cell="${i}-${c}"]`) as HTMLInputElement | null; if (el) { el.focus(); el.select(); } return !!el; };
+    if (!go()) requestAnimationFrame(() => { go(); }); };
+  const NUMK = new Set<keyof Row>(["pcs", "kg", "vol", "L", "W", "H"]);
+  const norm = (k: keyof Row, v: string) => { if (!NUMK.has(k)) return v; const t = v.trim(); if (!t) return ""; const n = toNum(t); return n === null ? t : n; };
+  const pasteBlock = (i: number, c0: number, t: string) => {
+    const lines = t.replace(/\r/g, "").replace(/\n+$/, "").split("\n");
     set((s) => {
       const rows = s.rows.slice();
       lines.forEach((ln, k) => {
         while (rows.length <= i + k) rows.push(blank());
         const r: any = { ...rows[i + k] }; let c = c0;
         for (const raw of ln.split("\t")) {
-          if (c >= COLS.length) break; const v = raw.trim(); const key = COLS[c]; const m = v.match(DIMS);
+          if (c >= COLS.length) break; const v = raw.trim(); const m = v.match(DIMS);
           if (m && c <= COLS.indexOf("L")) { c = Math.max(c, COLS.indexOf("L")); [r.L, r.W, r.H] = [toNum(m[1]), toNum(m[2]), toNum(m[3])]; c += 3; continue; }
-          if (key === "hb" || key === "mb") r[key] = v; else { const n = toNum(v); r[key] = n === null ? "" : n; }
-          c++;
+          r[COLS[c]] = norm(COLS[c], v); c++;
         }
         rows[i + k] = r;
       });
       return { ...s, rows };
     });
-    setPasted(`Đã dán ${lines.length} dòng từ ô ${String(col).toUpperCase()} dòng ${i + 1}.`);
+    setSel({ r0: i, c0, r1: i + lines.length - 1, c1: Math.min(COLS.length - 1, c0 + Math.max(...lines.map((l) => l.split("\t").length)) - 1) });
+    setPasted(`Đã dán ${lines.length} dòng.`);
   };
-  // Enter moves down the same column, like Excel; a new row is added at the bottom
-  const enterDown = (i: number, col: keyof Row, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return; e.preventDefault();
-    if (i + 1 >= S.rows.length) set((s) => ({ ...s, rows: [...s.rows, blank()] }));
-    requestAnimationFrame(() => (document.querySelector(`[data-cell="${i + 1}-${String(col)}"]`) as HTMLInputElement | null)?.focus());
+  const fillSel = (v: string) => box && set((s) => ({ ...s, rows: s.rows.map((r, i) => { if (i < box.ra || i > box.rb) return r; const n: any = { ...r }; for (let c = box.ca; c <= box.cb; c++) n[COLS[c]] = norm(COLS[c], v); return n; }) }));
+  const onCopy = (e: React.ClipboardEvent) => {
+    const el = e.target as HTMLInputElement;
+    if (!box || (!multi && el.tagName === "INPUT" && el.selectionStart !== el.selectionEnd && !(el.selectionStart === 0 && el.selectionEnd === el.value.length))) return;
+    const txt = S.rows.slice(box.ra, box.rb + 1).map((r) => COLS.slice(box.ca, box.cb + 1).map((k) => String(r[k] ?? "")).join("\t")).join("\n");
+    e.clipboardData.setData("text/plain", txt); e.preventDefault();
+    setPasted(`Đã copy ${(box.rb - box.ra + 1) * (box.cb - box.ca + 1)} ô.`);
   };
-  const cell = (i: number, col: keyof Row) => ({ "data-cell": `${i}-${String(col)}`, onPaste: (e: React.ClipboardEvent<HTMLInputElement>) => pasteAt(i, col, e), onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => enterDown(i, col, e) });
+  const onPaste = (e: React.ClipboardEvent) => {
+    if (!box) return; const t = e.clipboardData.getData("text");
+    if (/[\n\t]/.test(t.replace(/[\r\n]+$/, ""))) { e.preventDefault(); pasteBlock(box.ra, box.ca, t); }
+    else if (multi) { e.preventDefault(); fillSel(t.trim()); }
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (!sel || e.nativeEvent.isComposing) return;
+    const el = e.target as HTMLInputElement; const isIn = el.tagName === "INPUT";
+    if ((e.key === "Delete" || e.key === "Backspace") && (multi || !isIn)) { e.preventDefault(); fillSel(""); return; }
+    const mv: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1], Enter: [1, 0] };
+    const d = mv[e.key]; if (!d) return;
+    if (isIn && !e.shiftKey && !multi && e.key === "ArrowLeft" && !(el.selectionStart === 0 && el.selectionEnd === 0) && el.selectionEnd !== el.value.length) return;
+    if (isIn && !e.shiftKey && !multi && e.key === "ArrowRight" && el.selectionEnd !== el.value.length) return;
+    e.preventDefault();
+    const n = S.rows.length; let r = sel.r1 + d[0]; const c = Math.max(0, Math.min(COLS.length - 1, sel.c1 + d[1]));
+    if (r >= n) { if (e.key !== "Enter") r = n - 1; else set((s) => ({ ...s, rows: [...s.rows, blank()] })); } r = Math.max(0, r);
+    if (e.shiftKey && e.key !== "Enter") { setSel({ ...sel, r1: r, c1: c }); wrap.current?.focus(); }
+    else { setSel({ r0: r, c0: c, r1: r, c1: c }); focusCell(r, c); }
+  };
+  const cellEv = (i: number, c: number) => ({
+    "data-cell": `${i}-${c}`,
+    onMouseDown: (e: React.MouseEvent) => { if (e.shiftKey && sel) { e.preventDefault(); setSel({ ...sel, r1: i, c1: c }); wrap.current?.focus(); } else { drag.current = true; setSel({ r0: i, c0: c, r1: i, c1: c }); } },
+    onMouseEnter: () => { if (drag.current && sel && (sel.r1 !== i || sel.c1 !== c)) { setSel({ ...sel, r1: i, c1: c }); wrap.current?.focus(); } },
+    onFocus: () => { if (!drag.current && !(sel && sel.r0 === i && sel.c0 === c && sel.r1 === i && sel.c1 === c)) setSel({ r0: i, c0: c, r1: i, c1: c }); },
+  });
+  const pickCol = (c: number) => { setSel({ r0: 0, c0: c, r1: S.rows.length - 1, c1: c }); wrap.current?.focus(); };
+  const pickRow = (i: number) => { setSel({ r0: i, c0: 0, r1: i, c1: COLS.length - 1 }); wrap.current?.focus(); };
+  const HEAD: [string, string][] = [["HB", ""], ["MB", ""], ["PCS", "kiện"], ["Kg", "tổng"], ["CBM", ""], ["L", "cm"], ["W", "cm"], ["H", "cm"]];
+  const WID = ["w-[190px] min-w-[130px]", "w-[96px]", "w-[76px]", "w-[100px]", "w-[92px]", "w-[78px]", "w-[78px]", "w-[78px]"];
   const setSplit = (i: number, v: boolean) => { const hb = S.rows[i].hb.trim(); set((s) => ({ ...s, rows: s.rows.map((x, k) => (k === i || (hb && x.hb.trim() === hb) ? { ...x, split: v } : x)) })); };
   const setAll = (k: "skid" | "split", v: any) => set((s) => ({ ...s, rows: s.rows.map((x) => ({ ...x, [k]: v })) }));
   const TYPE_L: Record<string, string> = { auto: "Tự động", pal: "Pallet", ctn: "Carton", cbm: "CTN theo CBM" };
@@ -62,7 +97,6 @@ export function RowsEditor({ S, set, onDemo }: P) {
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <button className="btn btn-line" onClick={() => set((s) => ({ ...s, rows: [...s.rows, blank()] }))}><Plus />Thêm dòng</button>
         <button className={cn("btn btn-line", open && "bg-hover")} onClick={() => setOpen((o) => !o)} aria-expanded={open}><ClipboardPaste />Dán từ Excel</button>
         <label className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13.5px] text-ink-2">Cả bảng:
           <select className="field h-[34px] w-auto py-0 text-[13.5px]" value="" aria-label="Đặt giá gỗ cho mọi dòng" onChange={(e) => e.target.value !== "" && setAll("skid", e.target.value)}>
@@ -80,27 +114,29 @@ export function RowsEditor({ S, set, onDemo }: P) {
           <div className="mt-2 flex flex-wrap items-center gap-2"><button className="btn btn-primary" onClick={() => doPaste(false)}>Thêm vào bảng</button><button className="btn btn-line" onClick={() => doPaste(true)}>Thay cả bảng</button><span className="text-[12.5px] text-mut">{msg}</span></div>
         </div>
       )}
-      <p className="mb-2 text-[13.5px] text-ink-2">Nhập theo cột: copy một hoặc nhiều cột trong Excel, bấm vào ô đầu tiên cần điền rồi dán (Ctrl+V); bảng tự thêm dòng. Enter để xuống ô dưới.{pasted && <span className="ml-2 font-medium text-good">{pasted}</span>}</p>
-      <div className="card overflow-x-auto px-3">
-        <table className="w-full min-w-[880px] text-[14px]">
-          <thead><tr className="border-b border-line text-left">
-            <th className={cn(th, "w-7 text-right")}>#</th><th className={cn(th, "sticky left-0 z-[1] w-[120px] min-w-[120px] bg-surface md:w-[200px]")}>HB</th><th className={th}>MB</th><th className={cn(th, "text-right")}>PCS</th><th className={cn(th, "text-right")}>Kg</th><th className={cn(th, "text-right")}>CBM</th>
-            <th className={cn(th, "text-right")}>L</th><th className={cn(th, "text-right")}>W</th><th className={cn(th, "text-right")}>H</th><th className={cn(th, "w-[260px] pl-5")} title="Loại kiện, giá gỗ, tách HB, không chồng">Tùy chọn</th><th className="w-9"></th>
+      <p className="mb-2 text-[13.5px] text-ink-2">Dùng như Excel: kéo chuột hoặc Shift+bấm để chọn vùng, bấm tên cột để chọn cả cột, rồi Ctrl+C / Ctrl+V. Dán một cột từ Excel vào ô đầu tiên là bảng tự điền xuống và thêm dòng. Mũi tên, Enter để di chuyển; Delete xóa vùng đã chọn.{pasted && <span className="ml-2 font-medium text-good">{pasted}</span>}</p>
+      <div ref={wrap} tabIndex={-1} onCopy={onCopy} onPaste={onPaste} onKeyDown={onKey} className="sheet card overflow-x-auto outline-none">
+        <table className="w-full min-w-[900px] border-collapse text-[14px]">
+          <thead><tr>
+            <th className="sh-h w-10 text-right">#</th>
+            {HEAD.map(([l, u], c) => <th key={l} className={cn("sh-h sh-pick", c >= 2 && "text-right", c === 0 && "sticky left-0 z-[2]", WID[c], box && c >= box.ca && c <= box.cb && "sh-on")} onMouseDown={(e) => { e.preventDefault(); pickCol(c); }} title={`Chọn cả cột ${l}`}>{l}{u && <span className="ml-1 font-normal text-mut">{u}</span>}</th>)}
+            <th className="sh-h min-w-[200px]" title="Loại kiện, giá gỗ, tách HB, không chồng">Tùy chọn</th><th className="sh-h w-9"></th>
           </tr></thead>
           <tbody>
-            {S.rows.map((r, i) => { const sm = optSummary(r); const on = ex === i; return (<Fragment key={i}>
-              <tr className={cn("group border-b border-line hover:bg-hover/50", on && "border-b-0 bg-hover/50")}>
-                <td className="num px-1 text-right text-[12px] text-mut">{i + 1}</td>
-                <td className="sticky left-0 z-[1] bg-surface px-1 py-1"><input {...cell(i, "hb")} className="tbl-in font-medium" value={r.hb} aria-label="HB" placeholder="HB" onChange={(e) => upd(i, "hb", e.target.value)} /></td>
-                <td className="w-[84px] px-1 py-1"><input {...cell(i, "mb")} className="tbl-in" value={r.mb} aria-label="MB" onChange={(e) => upd(i, "mb", e.target.value)} /></td>
-                {num(r, i, "pcs", "w-[68px]")}{num(r, i, "kg", "w-[92px]")}
-                {num(r, i, "vol", "w-[88px]", r.type === "cbm" ? "nhập CBM" : dimsOk(r) ? f2((r.L * r.W * r.H * (+r.pcs || 0)) / 1e6) : "", false, r.type === "cbm" && !(+r.vol > 0))}
-                {num(r, i, "L", "w-[72px]", "", r.type === "cbm")}{num(r, i, "W", "w-[72px]", "", r.type === "cbm")}{num(r, i, "H", "w-[72px]", "", r.type === "cbm")}
-                <td className="min-w-[180px] py-1 pl-4 pr-1"><button type="button" onClick={() => setEx(on ? null : i)} aria-expanded={on} className={cn("press flex h-9 w-full items-center gap-1.5 rounded-md px-2 text-left text-[13.5px] hover:bg-hover", sm.length ? "font-medium text-ink" : "text-mut")}>
+            {S.rows.map((r, i) => { const sm = optSummary(r); const on = ex === i; const cbm = r.type === "cbm"; return (<Fragment key={i}>
+              <tr className="group">
+                <td className={cn("sh-n sh-pick num", box && i >= box.ra && i <= box.rb && "sh-on")} onMouseDown={(e) => { e.preventDefault(); pickRow(i); }}>{i + 1}</td>
+                {COLS.map((k, c) => { const off = cbm && (k === "L" || k === "W" || k === "H"); const ph = k === "vol" ? (cbm ? "nhập CBM" : dimsOk(r) ? f2((+r.L * +r.W * +r.H * (+r.pcs || 0)) / 1e6) : "") : "";
+                  const act = sel && sel.r1 === i && sel.c1 === c;
+                  return <td key={k} className={cn("sh-c", c === 0 && "sticky left-0 z-[1]", inSel(i, c) && "sh-sel", act && "sh-act", k === "vol" && cbm && !(+r.vol > 0) && "sh-need", off && "sh-off")}>
+                    <input {...cellEv(i, c)} className={cn("sh-in", c >= 2 && "num text-right", c === 0 && "font-medium")} inputMode={c >= 2 ? "decimal" : undefined} autoComplete="off" spellCheck={false}
+                      value={off ? "" : String(r[k] ?? "")} disabled={off} placeholder={off ? "–" : ph} aria-label={`${HEAD[c][0]} dòng ${i + 1}`}
+                      onChange={(e) => upd(i, k, e.target.value)} onBlur={(e) => { const v = norm(k, e.target.value); if (v !== r[k]) upd(i, k, v); }} /></td>; })}
+                <td className="sh-c px-1"><button type="button" onClick={() => setEx(on ? null : i)} aria-expanded={on} className={cn("press flex h-8 w-full items-center gap-1.5 rounded-md px-2 text-left text-[13.5px] hover:bg-hover", sm.length ? "font-medium text-ink" : "text-mut")}>
                   <span className="truncate">{sm.length ? sm.join(" · ") : "Mặc định"}</span><ChevronDown size={14} className={cn("ml-auto shrink-0 text-mut", on && "rotate-180")} /></button></td>
-                <td className="px-1"><button className="press inline-flex h-8 w-8 items-center justify-center rounded-full text-mut opacity-40 hover:bg-hover hover:text-pen group-hover:opacity-100" aria-label="Xóa dòng" onClick={() => set((s) => { const rows = s.rows.filter((_, k) => k !== i); return { ...s, rows: rows.length ? rows : [blank()] }; })}><XIcon size={15} /></button></td>
+                <td className="sh-c"><button className="press inline-flex h-8 w-8 items-center justify-center rounded-full text-mut opacity-40 hover:bg-hover hover:text-pen group-hover:opacity-100" aria-label="Xóa dòng" onClick={() => { setSel(null); set((s) => { const rows = s.rows.filter((_, k) => k !== i); return { ...s, rows: rows.length ? rows : [blank()] }; }); }}><XIcon size={15} /></button></td>
               </tr>
-              {on && <tr className="border-b border-line bg-hover/50"><td colSpan={11} className="px-1 pb-3 pt-1 md:pl-9">
+              {on && <tr className="bg-hover/50"><td colSpan={11} className="sh-c px-1 pb-3 pt-2 md:pl-12">
                 <div className="sticky left-0 flex max-w-[calc(100vw-56px)] flex-wrap items-end gap-x-4 gap-y-3 md:max-w-none">
                   <label className="block w-[160px]"><span className="label mb-1 block">Loại</span><select className="field" value={r.type} onChange={(e) => upd(i, "type", e.target.value)}><option value="auto">Tự động</option><option value="pal">Pallet</option><option value="ctn">Carton</option><option value="cbm">CTN theo CBM</option></select></label>
                   <label className="block w-[140px]"><span className="label mb-1 block">Giá gỗ</span><select className="field" value={r.skid ?? "8"} onChange={(e) => upd(i, "skid", e.target.value)}><option value="8">Giá gỗ 8</option><option value="15">Giá gỗ 15</option><option value="0">Không giá</option></select></label>
@@ -109,9 +145,10 @@ export function RowsEditor({ S, set, onDemo }: P) {
                   <button type="button" className="btn btn-ghost ml-auto" onClick={() => setEx(null)}>Xong</button>
                 </div></td></tr>}
             </Fragment>); })}
+            <tr><td className="sh-n"></td><td colSpan={10} className="sh-c"><button type="button" className="press flex h-8 w-full items-center gap-1.5 px-2 text-left text-[13.5px] text-ink-2 hover:bg-hover hover:text-ink" onClick={() => { set((s) => ({ ...s, rows: [...s.rows, blank()] })); focusCell(S.rows.length, 0); }}><Plus size={14} />Thêm dòng</button></td></tr>
           </tbody>
-          <tfoot><tr className="border-t border-line-strong text-[13.5px]">
-            <td></td><td colSpan={2} className="px-1 py-2.5 font-semibold text-ink-2">Tổng</td><td className="num px-2 text-right font-semibold">{nf(pcs)}</td><td className="num px-2 text-right font-semibold">{nf(kg)}</td><td className="num px-2 text-right font-semibold">{f2(vol)}</td><td colSpan={5} className="px-2 text-mut"><span className="num">{np}</span> pallet · <span className="num">{nc}</span> carton</td>
+          <tfoot><tr className="text-[13.5px]">
+            <td className="sh-f"></td><td colSpan={2} className="sh-f font-semibold text-ink-2">Tổng</td><td className="sh-f num text-right font-semibold">{nf(pcs)}</td><td className="sh-f num text-right font-semibold">{nf(kg)}</td><td className="sh-f num text-right font-semibold">{f2(vol)}</td><td colSpan={5} className="sh-f text-mut"><span className="num">{np}</span> pallet · <span className="num">{nc}</span> carton</td>
           </tr></tfoot>
         </table>
       </div>
