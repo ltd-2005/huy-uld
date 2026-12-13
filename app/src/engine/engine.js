@@ -35,7 +35,7 @@ function mkULD(def,slot,clr){
   lane:Array(b.ny).fill(X-b.nx*b.sx),col:Array(b.nx).fill(Y-b.ny*b.sy)};
  for(let j=0;j<b.ny;j++)for(let i=0;i<b.nx;i++)U.pos.push(mkPos(U,i,j,1,1));
  return U}
-function cloneU(U){return {...U,groups:new Set(U.groups),lane:[...U.lane],col:[...U.col],pos:U.pos.map(p=>({...p,stack:[...p.stack],cart:p.cart.map(c=>({...c})),side:(p.side||[]).map(c=>({...c}))})),decks:(U.decks||[]).map(d=>({...d,slots:d.slots.map(t=>[...t])}))}}
+function cloneU(U){return {...U,groups:new Set(U.groups),lane:[...U.lane],col:[...U.col],pos:U.pos.map(p=>({...p,stack:[...p.stack],cart:p.cart.map(c=>({...c})),side:(p.side||[]).map(c=>({...c})),...(p.rooms?{rooms:p.rooms.map(r=>({...r}))}:{})})),decks:(U.decks||[]).map(d=>({...d,slots:d.slots.map(t=>[...t])}))}}
 const fitsOn=(u,l,t=2)=>(u.L<=l.L+t&&u.W<=l.W+t)||(u.W<=l.L+t&&u.L<=l.W+t);
 function orient(p,pos,U){
  const w=pos.x1-pos.x0,d=pos.y1-pos.y0;let best=null;
@@ -201,7 +201,7 @@ function topDims(pos){if(pos.stack.length){const t=pos.stack[pos.stack.length-1]
 // Đạt (2026-12-13): carton cũng không lật, giữ H là chiều cao; chỉ xoay dài/rộng (cartPer thử cả hai)
 function cartOri(g){return [[g.L,g.W,g.H]]}
 function cartPer(A,B,a,b){return Math.max(Math.floor(A/a)*Math.floor(B/b),Math.floor(A/b)*Math.floor(B/a))}
-function cartFree(pos,g){const empty=!pos.stack.length&&!pos.cart.length;return pos.hmax-stackH(pos)-pos.cartH-(empty?g.sk||0:0)}
+function cartFree(pos,g){const empty=!pos.stack.length&&!pos.cart.length;return pos.hmax-stackH(pos)-pos.cartH-(pos.cart.length?0:pos.shH||0)-(empty?g.sk||0:0)}
 // Gaps beside a smaller piece on top of a bigger one: the strips of the lower piece's top that the upper
 // piece (centred, as drawn) leaves free. Up to 4 per level; a top-level strip reaches the ceiling.
 function sideStrips(pos){
@@ -228,27 +228,48 @@ function topCap(pos,g,eff){
  const free=cartFree(pos,g);if(free<=0)return 0;
  if(g.volOnly)return Math.floor(A*B*free*eff/1e6/g.v+1e-9);
  let best=0;for(const [a,b,h] of cartOri(g))best=Math.max(best,cartPer(A,B,a,b)*Math.floor(free/h+1e-9));return best}
-// ---- kệ carton trên đầu chồng: mỗi lô carton chỉ chiếm phần mặt nó cần (dải theo chiều dài), lô sau đặt tiếp bên cạnh ở cùng độ cao ----
+// ---- chỗ trống cho carton (đầu chồng + khe cạnh): mỗi lô carton chiếm khối nhỏ nhất đủ chứa nó, phần còn lại
+// (bên cạnh, phía trước, phía trên) tách thành chỗ trống mới cho lô sau (Đạt 2026-12-13: carton bé không được chiếm chỗ rộng)
 function topRect(pos){const t=pos.stack[pos.stack.length-1],a=pos.a||(pos.x1-pos.x0),b=pos.b||(pos.y1-pos.y0);
  if(pos.stack.length===1)return {A:a,B:b,ox:t.sx||0,oy:t.sy||0,t};
  const ua=t.rot!==undefined?(t.rot?t.W:t.L):(t.L<=a+2&&t.W<=b+2?t.L:t.W),ub=ua===t.L?t.W:t.L;
  return {A:Math.min(ua,a),B:Math.min(ub,b),ox:t.sx||0,oy:t.sy||0,t}}
-const shelfOK=(pos,g)=>!pos.deck&&pos.stack.length>0&&!pos.cart.length&&!g.volOnly&&!g.fluid;
-function shelfFit(pos,g){const R=topRect(pos);if(R.t.ns)return null;const free=pos.hmax-stackH(pos),rem=R.A-(pos.shx||0);if(free<g.H-1e-6||rem<=0)return null;
- const layers=Math.floor(free/g.H+1e-9);let best=null;
- for(const [cl,cw] of [[g.L,g.W],[g.W,g.L]]){if(cw>R.B+1e-6||cl>rem+1e-6)continue;const nb=Math.floor(R.B/cw+1e-9),cols=Math.floor(rem/cl+1e-9),c=cols*nb*layers;
-  if(c>0&&(!best||c>best.c))best={c,cl,cw,nb,layers,R}}
- return best}
-function cartCap(pos,g,eff){return (shelfOK(pos,g)?(shelfFit(pos,g)?.c||0):topCap(pos,g,eff))+sideCap(pos,g)}
-/** put n cartons on a position: side gaps first (otherwise wasted), then the top of the stack */
+const roomOK=(pos,g)=>!pos.deck&&pos.stack.length>0&&!pos.cart.length&&!g.volOnly&&!g.fluid;
+function rooms(pos){
+ if(pos.rooms)return pos.rooms;const out=[];
+ for(const t of sideStrips(pos))if(t.h>0)out.push({x:t.dx-t.w/2,y:t.dy-t.d/2,w:t.w,d:t.d,z:t.z,h:t.h,side:1});
+ const R=topRect(pos),z=stackH(pos);
+ if(!R.t.ns&&pos.hmax-z>0)out.push({x:R.ox-R.A/2,y:R.oy-R.B/2,w:R.A,d:R.B,z,h:pos.hmax-z,top:1});
+ return pos.rooms=out}
+// khối nhỏ nhất (diện tích đáy, rồi chiều cao) chứa k carton trong chỗ r; không đủ thì khối lớn nhất
+function blockFit(r,g,k){let best=null,max=null;const Lm=Math.floor(r.h/g.H+1e-9);if(Lm<1)return null;
+ for(const [cl,cw] of [[g.L,g.W],[g.W,g.L]]){const na=Math.floor(r.w/cl+1e-9),nb=Math.floor(r.d/cw+1e-9);if(!na||!nb)continue;
+  const c=na*nb*Lm;if(!max||c>max.c)max={c,cl,cw,na,nb,l:Lm};
+  for(let l=1;l<=Lm;l++)for(let a=1;a<=na;a++){const b2=Math.ceil(k/(a*l));if(b2>nb)continue;
+   const A=a*cl*b2*cw,hh=l*g.H;if(!best||A<best.A-1e-6||(Math.abs(A-best.A)<1e-6&&hh<best.hh))best={c:k,cl,cw,na:a,nb:b2,l,A,hh}}}
+ return best||max}
+function roomCap(r,g){const f=blockFit(r,g,1e9);return f?f.c:0}
+function placeInRoom(pos,ri,g,k){const r=pos.rooms[ri],f=blockFit(r,g,k);if(!f)return 0;const n=Math.min(k,f.c);
+ const per=f.na*f.nb,l=Math.ceil(n/per),bw=f.na*f.cl,bd=f.nb*f.cw;
+ (pos.side||(pos.side=[])).push({sid:'r'+(pos.side||[]).length,hb:g.hb,mb:g.mb,keep:g.keep,n,L:f.cl,W:f.cw,H:g.H,per,dx:r.x+bw/2,dy:r.y+bd/2,w:bw,d:bd,z:r.z,cbm:n*g.v,top:r.top?1:0});
+ if(r.top){pos.shx=1;pos.shH=Math.max(pos.shH||0,r.z+l*g.H-stackH(pos))}
+ const rest=[];const W=r.w-bw,D=r.d-bd;
+ const A1=[{x:r.x+bw,y:r.y,w:W,d:r.d},{x:r.x,y:r.y+bd,w:bw,d:D}],B1=[{x:r.x,y:r.y+bd,w:r.w,d:D},{x:r.x+bw,y:r.y,w:W,d:bd}];
+ const big=L=>Math.max(...L.map(q=>q.w>=1&&q.d>=1?q.w*q.d:0));
+ for(const q of big(A1)>=big(B1)?A1:B1)if(q.w>=1&&q.d>=1)rest.push({...q,z:r.z,h:r.h,top:r.top,side:r.side});
+ if(r.h-l*g.H>=1)rest.push({x:r.x,y:r.y,w:bw,d:bd,z:r.z+l*g.H,h:r.h-l*g.H,top:r.top,side:r.side});
+ pos.rooms.splice(ri,1,...rest);return n}
+function cartCap(pos,g,eff){if(roomOK(pos,g)){let c=0;for(const r of rooms(pos))c+=roomCap(r,g);return c}return topCap(pos,g,eff)}
+/** put n cartons on a position: into the free rooms (best fit first), the rest as a full layer */
 function cartPutAll(pos,g,n,eff){
  let left=n;
- if(!g.volOnly&&!g.fluid){const ts=sideStrips(pos).map(t=>[t,stripFit(t,g)]).filter(x=>x[1]).sort((a,b)=>b[1].c-a[1].c);
-  for(const [t,f] of ts){if(left<=0)break;const k=Math.min(left,f.c);
-   (pos.side||(pos.side=[])).push({sid:t.id,hb:g.hb,mb:g.mb,keep:g.keep,n:k,L:f.o[0],W:f.o[1],H:f.o[2],per:f.per,dx:t.dx,dy:t.dy,w:t.w,d:t.d,z:t.z,cbm:k*g.v});left-=k}}
- if(left>0&&shelfOK(pos,g)){const f=shelfFit(pos,g);if(f){const k=Math.min(left,f.c),per=f.nb*f.layers,cols=Math.ceil(k/per),w=cols*f.cl,x=pos.shx||0;
-   (pos.side||(pos.side=[])).push({sid:'top'+x,hb:g.hb,mb:g.mb,keep:g.keep,n:k,L:f.cl,W:f.cw,H:g.H,per:f.nb*cols,dx:f.R.ox-f.R.A/2+x+w/2,dy:f.R.oy,w,d:f.nb*f.cw,z:stackH(pos),cbm:k*g.v,top:1});
-   pos.shx=x+w;pos.shH=Math.max(pos.shH||0,Math.ceil(k/(f.nb*cols))*g.H);left-=k}}
+ if(roomOK(pos,g)){rooms(pos);
+  while(left>0){let bi=-1,bs=null;
+   pos.rooms.forEach((r,i)=>{const f=blockFit(r,g,left);if(!f)return;const all=f.c>=left;
+    // ưu tiên chỗ chứa đủ cả lô với khối nhỏ nhất, chỗ hẹp nhất; không chỗ nào đủ thì chỗ chứa nhiều nhất
+    const sc=all?[0,f.A||f.na*f.cl*f.nb*f.cw,r.w*r.d]:[1,-f.c,0];
+    if(!bs||sc[0]<bs[0]||(sc[0]===bs[0]&&(sc[1]<bs[1]-1e-6||(Math.abs(sc[1]-bs[1])<1e-6&&sc[2]<bs[2]))))bs=sc,bi=i});
+   if(bi<0)break;const k=placeInRoom(pos,bi,g,left);if(!k)break;left-=k}}
  if(left>0){cartPut(pos,g,left,eff);pos.cart[pos.cart.length-1].cbm=left*g.v}}
 function cartPut(pos,g,n,eff){
  const [A,B]=topDims(pos);let h;const sk=!pos.stack.length&&!pos.cart.length?(g.sk||0):0;let ori=[g.L,g.W,g.H];
