@@ -71,7 +71,7 @@ function layout(U: any) {
 export const deckItems = (U: any): any[] => (U.decks || []).flatMap((d: any) => d.slots.flat());
 export const deckTop = (d: any, t: any[]) => d.z + t.reduce((s: number, q: any) => s + q.H, 0);
 export const upX = (q: any, p: any) => (q.rot !== undefined ? (q.rot ? q.W : q.L) : q.L <= p.oa + 2 && q.W <= p.ob + 2 ? q.L : q.W);
-export const laneLimit = (U: any, j: number) => Math.min(...U.pos.filter((p: any) => p.j === j && p.m === 1).map((p: any) => p.hmax));
+export const laneLimit = (U: any, j: number) => { const own = U.pos.filter((p: any) => p.j === j && p.m === 1), all = own.length ? own : U.pos.filter((p: any) => j >= p.j && j < p.j + p.m); return all.length ? Math.min(...all.map((p: any) => p.hmax)) : U.T.top; };
 
 function box(x: number, y: number, w: number, h: number, c: string, l: string, hh: string, ns: boolean) {
   const t = onFill(c);

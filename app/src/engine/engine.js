@@ -91,11 +91,22 @@ function placeBlock(Us,p){
    if(best&&n*m>best.n*best.m)continue;
    const cells=U.pos.filter(q=>q.n===1&&q.m===1&&q.i>=i&&q.i<i+n&&q.j>=j&&q.j<j+m&&!q.stack.length&&!q.cart.length);
    if(cells.length!==n*m)continue;
-   const t=mkPos(U,i,j,n,m);if(p.H>t.hmax)continue;
+   const t=mkPos(U,i,j,n,m);
+   // kiện quá khổ chiếm nhiều ô: trần tính theo đúng chỗ kiện nằm (sát mép ô phía ngoài như khi vẽ), không theo cả khối ô
+   // (vd 240×150×255 trên Q7: nằm trong phần cao 300 dù khối 2 dãy chạm mép thấp 244)
+   if(n*m>1){const o=orient(p,t,U);if(o){const fx0=i<Math.ceil(U.nx/2)?t.x0:t.x1-o.a,fy0=j<Math.ceil(U.ny/2)?t.y0:t.y1-o.b;
+     const hf=Math.floor((minCeil(U.T,Math.max(0,fx0),Math.min(X,fx0+o.a),Math.max(0,fy0),Math.min(U.Y,fy0+o.b))-U.clr)*10)/10;if(hf>t.hmax)t.hmax=hf}}
+   if(p.H+(p.sk||0)>t.hmax)continue;
    const r=arrange([p],t,U,p.kg);if(!r)continue;
    if(!best||n*m<best.n*best.m||t.hmax<best.t.hmax)best={U,t,r,n,m,cells}}}
  if(!best)return false;
- const {U,t,r,cells}=best;U.pos=U.pos.filter(q=>!cells.includes(q));U.pos.push(t);commit(t,U,r,p.kg);return true}
+ const {U,t,r,cells}=best;U.pos=U.pos.filter(q=>!cells.includes(q));U.pos.push(t);commit(t,U,r,p.kg);
+ // phần sàn còn trống trong khối ô (cạnh kiện quá khổ) để dành cho carton; chỉ với khối phủ hết chiều 318 (hình không dời ngang)
+ if(t.n*t.m>1&&t.n===U.nx){const a=t.a,b=t.b,fx0=t.i<Math.ceil(U.nx/2)?t.x0:t.x1-a,fy0=t.j<Math.ceil(U.ny/2)?t.y0:t.y1-b,cx=fx0+a/2,cy=fy0+b/2,fl=[];
+  const xr=fx0>t.x0+1?[t.x0,fx0]:[fx0+a,t.x1],yr=fy0>t.y0+1?[t.y0,fy0]:[fy0+b,t.y1];
+  const add=(x0,x1,y0,y1)=>{if(x1-x0<5||y1-y0<5)return;const h=Math.floor((minCeil(U.T,x0,x1,y0,y1)-U.clr)*10)/10;if(h>5)fl.push({x:x0-cx,y:y0-cy,w:x1-x0,d:y1-y0,z:0,h,side:1,floor:1})};
+  add(xr[0],xr[1],t.y0,t.y1);add(fx0,fx0+a,yr[0],yr[1]);t.floor=fl}
+ return true}
 
 // ---- tầng xoay: xoay ngang tầng trên của một dãy để chui phần vát/bậc ----
 // Một dãy đã kín, mặt trên phẳng: đặt thêm một hàng pallet xoay ngang lên trên, dời về phía trần cao hơn
@@ -238,6 +249,7 @@ const roomOK=(pos,g)=>!pos.deck&&pos.stack.length>0&&!pos.cart.length&&!g.volOnl
 function rooms(pos){
  if(pos.rooms)return pos.rooms;const out=[];
  for(const t of sideStrips(pos))if(t.h>0)out.push({x:t.dx-t.w/2,y:t.dy-t.d/2,w:t.w,d:t.d,z:t.z,h:t.h,side:1});
+ for(const f of pos.floor||[])out.push({...f});
  const R=topRect(pos),z=stackH(pos);
  if(!R.t.ns&&pos.hmax-z>0)out.push({x:R.ox-R.A/2,y:R.oy-R.B/2,w:R.A,d:R.B,z,h:pos.hmax-z,top:1});
  return pos.rooms=out}
