@@ -141,3 +141,31 @@ export function Tables({ r, S, colors }: { r: any; S: State; colors: Record<stri
     </div>
   );
 }
+/** Switch between the 3-4 different mixes the engine kept (different leftovers or different stacking). */
+export function Plans({ plans, cur, onPick }: { plans: any[]; cur: any; onPick: (p: any) => void }) {
+  const left = (r: any) => {
+    const m = new Map<string, number>();
+    for (const p of r.unP || []) { const k = `${p.hb} ${p.L}×${p.W}×${p.H}`; m.set(k, (m.get(k) || 0) + 1); }
+    const out = [...m].map(([k, n]) => (n > 1 ? `${k} ×${n}` : k));
+    for (const c of r.unC || []) out.push(c.fluid ? `${f2(c.n * c.v)} CBM ${c.hb}` : `${c.n} carton ${c.hb}`);
+    return out;
+  };
+  return (
+    <div className="mb-4">
+      <p className="label mb-2">{plans.length} phương án mix, bấm để xem từng cách</p>
+      <div role="radiogroup" aria-label="Phương án" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        {plans.map((r, i) => {
+          const on = r === cur, l = left(r), nP = r.palTotal - (r.unP || []).length;
+          return (
+            <button key={i} role="radio" aria-checked={on} onClick={() => onPick(r)}
+              className={"rounded-xl border px-3.5 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 " + (on ? "border-ink bg-card shadow-[inset_0_0_0_1px_var(--ink)]" : "border-[var(--field-line)] hover:bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]")}>
+              <span className="flex items-baseline justify-between gap-2">
+                <span className="text-[15px] font-semibold text-ink">Phương án {i + 1}{i === 0 ? " · tốt nhất" : ""}</span>
+                <span className="num text-[13px] text-ink-2">{nP}/{r.palTotal} pallet</span>
+              </span>
+              <span className="mt-1 block text-[13.5px] leading-snug text-ink-2">{l.length ? <>Thừa: {l.join(", ")}</> : "Xếp đủ hết"}</span>
+            </button>);
+        })}
+      </div>
+    </div>);
+}

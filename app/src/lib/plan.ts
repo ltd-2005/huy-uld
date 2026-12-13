@@ -13,14 +13,14 @@ export type State = { rows: Row[]; ulds: UldDef[]; opt: Opt; v2?: number; v3?: n
 let worker: Worker | null | undefined;
 function mkWorker(): Worker | null {
   try {
-    const src = `const E=(${engineFactory.toString()})();onmessage=e=>{const r=E.plan(e.data);for(const U of r.Us){U.T=null;U.groups=[...U.groups]}postMessage(r)}`;
+    const src = `const E=(${engineFactory.toString()})();onmessage=e=>{const r=E.plan(e.data);for(const x of [r,...(r.alts||[])])for(const U of x.Us){U.T=null;U.groups=[...U.groups]}postMessage(r)}`;
     return new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
   } catch {
     return null;
   }
 }
 export const fix = (r: any) => {
-  for (const U of r.Us) { U.T = CT[U.type]; U.groups = new Set(U.groups); }
+  for (const x of [r, ...(r.alts || [])]) for (const U of x.Us) { U.T = CT[U.type]; U.groups = new Set(U.groups); }
   return r;
 };
 export function runPlan(input: any): Promise<any> {
