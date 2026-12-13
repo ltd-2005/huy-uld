@@ -68,7 +68,7 @@ export function UldPicker({ S, set }: P) {
       <div className="card self-start p-5 lg:sticky lg:top-20">
         <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="display text-[24px] font-semibold leading-none">{T.name}</h3><span className="num text-[12.5px] text-mut">cao {T.top} · đế 318×{T.Y}</span></div>
         <svg viewBox={g.vb} className="my-4 w-full" role="img" aria-label={`Mặt cắt ${T.name}`} dangerouslySetInnerHTML={{ __html: g.s }} />
-        <p className="text-[13px] text-ink-2">{T.desc} Hình trái là mặt cắt theo cạnh {T.Y}, hình phải theo cạnh 318.</p>
+        <p className="text-[13px] text-ink-2">{T.desc} Hình vẽ đúng tỉ lệ: trái là nhìn dọc cạnh {T.Y}, phải là nhìn dọc cạnh 318 (viền là chỗ cao nhất, nét chấm là mép thấp nếu có).</p>
         <div className="mt-5 grid grid-cols-2 gap-4">
           <div><span className="label mb-1 block">Số mâm</span><Stepper value={qty(sel)} onChange={(v) => upd(sel, "qty", v)} label={`Số mâm ${T.name}`} /></div>
           <label className="block"><span className="label mb-1 block">Tải tối đa mỗi mâm (kg)</span><input className="field num" type="number" min="0" step="10" value={u ? u.max : T.kg} onChange={(e) => upd(sel, "max", e.target.value)} /></label>
