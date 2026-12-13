@@ -54,8 +54,8 @@ export function UldPicker({ S, set }: P) {
               </button>
               <div className="mt-2.5 flex items-center justify-between rounded-lg border border-[var(--field-line)] bg-surface">
                 <button type="button" className="press px-2.5 py-1 text-[16px] text-ink-2 hover:bg-hover disabled:opacity-40" aria-label={`Bớt 1 ${CT[t].name}`} disabled={!q} onClick={() => upd(t, "qty", Math.max(0, q - 1))}>−</button>
-                <input className="num w-10 bg-transparent py-1 text-center text-[15px] font-semibold outline-none" type="number" min="0" value={q} aria-label={`Số mâm ${CT[t].name}`} style={{ color: q ? "var(--ink)" : "var(--mut)" }}
-                  onFocus={() => setSel(t)} onChange={(e) => upd(t, "qty", Math.max(0, Math.round(+e.target.value || 0)))} />
+                <input className="num w-10 bg-transparent py-1 text-center text-[15px] font-semibold outline-none" type="text" inputMode="numeric" placeholder="0" value={q ? String(q) : ""} aria-label={`Số mâm ${CT[t].name}`}
+                  onFocus={(e) => { setSel(t); e.currentTarget.select(); }} onClick={(e) => e.currentTarget.select()} onChange={(e) => upd(t, "qty", Math.max(0, Math.min(99, parseInt(e.target.value.replace(/\D/g, "") || "0", 10))))} />
                 <button type="button" className="press px-2.5 py-1 text-[16px] text-ink-2 hover:bg-hover" aria-label={`Thêm 1 ${CT[t].name}`} onClick={() => { upd(t, "qty", q + 1); setSel(t); }}>+</button>
               </div>
             </div>); })}
