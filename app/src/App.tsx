@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Loader2, ArrowRight, ArrowLeft, ClipboardList, Boxes, PackageCheck, Calculator, History, Moon, Sun, LayoutGrid, Box, Rows3, ListChecks, RotateCw } from "lucide-react";
+import { Loader2, ArrowRight, ArrowLeft, ClipboardList, Boxes, PackageCheck, Calculator, History, Moon, Sun, LayoutGrid, Box, Rows3, ListChecks, RotateCw, Scissors } from "lucide-react";
 import { load, save, runPlan, DEMO, CT, loadHist, pushHist, clearHist, fix, type State, type Hist } from "@/lib/plan";
 import { prepare, PAL } from "@/lib/draw";
 import { installSmoothWheel, scrollToSection, ms as msd } from "@/lib/motion";
 import { RowsEditor } from "@/components/uld/Inputs";
+import { DimSplit } from "@/components/uld/DimSplit";
 import { UldPicker } from "@/components/uld/Picker";
 import { Viewer3D } from "@/components/uld/Viewer";
 import { Summary, Warnings, UldCard, Tables, Verdict, Plans } from "@/components/uld/Results";
@@ -114,6 +115,8 @@ export default function App() {
       lede: busy ? "Đang thử các cách xếp…" : R ? <>{stale && <span className="font-medium text-pen">Dữ liệu đã đổi, bấm Tính lại để cập nhật. </span>}<span className="text-mut">{iters}</span></> : "",
       actions: <><button className="btn btn-line" onClick={() => go(1)}>Sửa hàng</button><button className="btn btn-line" onClick={() => go(2)}>Sửa mâm</button>
         <button className="btn btn-primary" onClick={propose} disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <RotateCw />}Tính lại</button></> },
+    4: { eyebrow: "Công cụ", title: "Tách dim", lede: "Dán dim lẫn lộn, mỗi dòng một HB. Trang tách ra thành bảng HB, số kiện, dài, rộng, cao để đưa vào bảng nhập hàng hoặc copy sang Excel.",
+      actions: <button className="btn btn-line" onClick={() => go(1)}><ArrowLeft />Bảng nhập hàng</button> },
   };
   const H = head[step];
   const stepMeta = [nRows || "–", nUld || "–", R ? `${R.used}/${R.Us.length}` : "–"];
@@ -126,8 +129,10 @@ export default function App() {
           <nav className="hidden items-center gap-1 md:flex" aria-label="Các bước">
             {([[1, "Điền hàng", ClipboardList], [2, "Chọn mâm", Boxes], [3, "Đề xuất", PackageCheck]] as [number, string, any][]).map(([n, l, I], k) =>
               <NavItem key={n} active={step === n} icon={I} label={l} meta={stepMeta[k]} onClick={() => (n === 3 ? (R ? go(3) : propose()) : go(n))} />)}
+            <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
+            <NavItem active={step === 4} icon={Scissors} label="Tách dim" onClick={() => go(4)} />
           </nav>
-          <div className="md:hidden"><Segmented label="Các bước" value={step} onChange={(n: number) => (n === 3 ? (R ? go(3) : propose()) : go(n))} options={[[1, "Hàng"], [2, "Mâm"], [3, "Đề xuất"]]} /></div>
+          <div className="md:hidden"><Segmented label="Các bước" value={step} onChange={(n: number) => (n === 3 ? (R ? go(3) : propose()) : go(n))} options={[[1, "Hàng"], [2, "Mâm"], [3, "Đề xuất"], [4, "Dim"]]} /></div>
           <span className="flex-1" />
           {R && step === 3 && <nav className="hidden items-center gap-1 xl:flex" aria-label="Kết quả">
             {RES.map(([id, l, I]) => <NavItem key={id} small active={spy === id} icon={I} label={l} onClick={() => jump(id)} />)}
@@ -162,6 +167,7 @@ export default function App() {
 
           {step === 1 && <div key="s1" className="rise"><RowsEditor S={S} set={set} onDemo={demo} /></div>}
           {step === 2 && <div key="s2" className="rise"><UldPicker S={S} set={set} /></div>}
+          {step === 4 && <div key="s4" className="rise"><DimSplit S={S} set={set} onDone={() => go(1)} /></div>}
           {step === 3 && (busy && !R ? <div className="flex items-center gap-2 py-16 text-mut"><Loader2 className="animate-spin" size={18} />Đang thử các cách xếp…</div> : R && (
             <div className={cn("transition-opacity", busy && "opacity-50")} aria-busy={busy}>
               {plans.length > 1 && <Plans plans={plans} cur={R} onPick={(p: any) => { setR(p); setCur(Math.max(0, p.Us.findIndex((U: any) => U.has))); }} />}
