@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { RollingText } from "@/components/uld/db";
 import { Box, Copy, Check, AlertCircle, CircleCheck, Plus, ChevronRight, Loader2 } from "lucide-react";
-import { deckItems, elevSVG, topSVG, laneLimit, f1, f2, nf, planText, esc } from "@/lib/draw";
+import { deckItems, elevSVG, topSVG, laneLimit, f1, f2, nf, planText, esc, freeBoxes } from "@/lib/draw";
 import { dimsOk, type State } from "@/lib/plan";
 import { cn } from "@/lib/utils";
 
@@ -111,6 +111,10 @@ export function UldCard({ U, i, col, std, onShow }: { U: any; i: number; col: (h
         <figure className="rounded-xl bg-sunken p-3"><figcaption className="label mb-1.5">Nhìn từ trên</figcaption><Svg g={topSVG(U, col)} label="Nhìn từ trên" /></figure>
         {U.y0s.map((_: any, j: number) => <figure key={j} className="rounded-xl bg-sunken p-3"><figcaption className="label mb-1.5">Dãy {j + 1} · cao tối đa <span className="num">{f1(laneLimit(U, j))}</span>{(U.decks || []).filter((d: any) => d.j === j).map((d: any) => <span key={d.y0} className="text-acc"> · tầng xoay tới <span className="num">{f1(d.c)}</span></span>)}</figcaption><Svg g={elevSVG(U, j, col, std)} label={`Hình chiếu dãy ${j + 1}`} /></figure>)}
       </div>
+      {U.has && (() => { const fb = freeBoxes(U); return fb.length > 0 && <div className="mt-3 text-[13px] text-ink-2">
+        <span className="font-medium text-ink">Khoảng trống còn lại</span> <span className="text-mut">(dài 318 × rộng {U.Y} × cao, cm)</span>
+        <ul className="mt-1.5 flex flex-wrap gap-1.5">{fb.map((f, k) => <li key={k} className="num rounded-md border border-[color-mix(in_oklab,var(--good)_45%,transparent)] bg-good-soft px-2 py-0.5 text-ink" title={`Cách mép trái ${f1(f.x0)} cm, cách cạnh trước ${f1(f.y0)} cm`}>
+          <b className="font-semibold">{f1(f.w)}×{f1(f.d)}×{f1(f.h)}</b> <span className="text-ink-2">{f.floor ? "từ sàn" : `trên ${f1(f.z)}`} · {f2(f.cbm)} CBM</span></li>)}</ul></div>; })()}
       {U.has && <p className="mt-3 text-[13px] text-ink-2">Pallet <b className="num font-semibold text-ink">{f2(U.pv)}</b> CBM · Carton <b className="num font-semibold text-ink">{f2(U.cv)}</b> CBM · Contour <span className="num">{f2(U.cap)}</span> CBM{(U.decks || []).map((d: any) => <span key={d.j + '-' + d.y0}> · Dãy {d.j + 1} có tầng xoay ngang <b className="num font-semibold text-ink">{d.slots.flat().length}</b> kiện (đặt {d.a}×{d.b}, cách mép {f1(d.y0)} cm, trần ở đó {f1(d.c)})</span>)}</p>}
     </section>
   );

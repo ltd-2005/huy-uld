@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { X } from "./plan";
-import { esc, f1, f2, nf, upX, sideGrid } from "./draw";
+import { esc, f1, f2, nf, upX, sideGrid, freeBoxes } from "./draw";
 
 type Opts = { col: (h: string) => string; std: number[]; onPick: (html: string) => void };
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
@@ -145,18 +145,16 @@ export class Viewer {
           e.scale.set(w - 2, sH - 1, d - 2); e.position.set(cx, y + sH / 2, cz); e.computeLineDistances(); this.grp.add(e); y += sH; lv++;
         }
       }
-      // free space left above whatever is on this position (footprint × height to the contour)
-      const used = (p.stack.length ? p.stack.reduce((t: number, q: any) => t + q.H, sk0) : 0) + (p.cartH || 0);
-      const fh = Math.round((p.hmax - used) * 10) / 10;
-      if (fh >= 10 && !p.deck) {
-        const fy = used + fh / 2, lvF = p.stack.length + p.cart.length, cbm = (a * b * fh) / 1e6;
-        const info = `<b>Khoảng trống vị trí ${p.j + 1}-${p.i + 1}</b><br>${f1(a)}×${f1(b)}×${f1(fh)} cm · ${f2(cbm)} CBM`;
-        const m = new THREE.Mesh(this.boxG, this.freeMat()); m.scale.set(a - 3, fh - 1.5, b - 3); m.position.set(cx, fy, cz);
-        m.userData = { free: 1, lv: lvF, ty: fy, delay: dl() + 0.25, info }; m.renderOrder = 2; this.grp.add(m);
-        const e = new THREE.LineSegments(this.edgeG, this.freeLine()); e.scale.copy(m.scale); e.position.copy(m.position); e.computeLineDistances();
-        e.userData = { free: 1, lv: lvF, ty: fy, delay: dl() + 0.25 }; this.grp.add(e);
-        const t = this.label(`${f1(a)}×${f1(b)}×${f1(fh)}`); t.position.set(cx, fy, cz); t.userData = { free: 1, lab: 1, lv: lvF, ty: fy, delay: dl() + 0.25 }; this.grp.add(t);
-      }
+    });
+    // every empty region (floor gaps, beside stacks, under the step, stack tops) as boxes with D×R×C
+    freeBoxes(U).forEach((fb, k) => {
+      const cx = sx + fb.x0 + fb.w / 2, cz = sz + fb.y0 + fb.d / 2, fy = fb.z + fb.h / 2, lvF = 0;
+      const info = `<b>Khoảng trống ${k + 1}</b>${fb.floor ? " · từ sàn" : ` · từ độ cao ${f1(fb.z)} cm`}<br>${f1(fb.w)}×${f1(fb.d)}×${f1(fb.h)} cm · ${f2(fb.cbm)} CBM`;
+      const m = new THREE.Mesh(this.boxG, this.freeMat()); m.scale.set(fb.w - 2, fb.h - 1.5, fb.d - 2); m.position.set(cx, fy, cz);
+      m.userData = { free: 1, lv: lvF, ty: fy, delay: 0.3, info }; m.renderOrder = 2; this.grp.add(m);
+      const e = new THREE.LineSegments(this.edgeG, this.freeLine()); e.scale.copy(m.scale); e.position.copy(m.position); e.computeLineDistances();
+      e.userData = { free: 1, lv: lvF, ty: fy, delay: 0.3 }; this.grp.add(e);
+      const t = this.label(`${f1(fb.w)}×${f1(fb.d)}×${f1(fb.h)}`); t.position.set(cx, fy, cz); t.userData = { free: 1, lab: 1, lv: lvF, ty: fy, delay: 0.3 }; this.grp.add(t);
     });
     // tầng xoay: upper row turned 90° to sit under the higher part of the contour
     (U.decks || []).forEach((dk: any, di: number) => dk.slots.forEach((t: any[], k: number) => {
