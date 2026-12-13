@@ -113,3 +113,22 @@ export function pushHist(S: State, raw: any, title: string): Hist[] {
   return h;
 }
 export function clearHist() { try { localStorage.removeItem(HKEY); } catch { /* ignore */ } }
+
+/** Loose dim splitter for the "Tách dim" tab: one HB per line, any number of L*W*H pieces per line,
+ *  separators * x × X, optional brackets, optional count (*2, x2, =2, "2PLT"), text before the first piece = HB name. */
+export type SplitRow = { hb: string; L: number; W: number; H: number; n: number; src: string; first: boolean; bad?: boolean };
+export function splitDims(txt: string, pre = "HB", start = 1): SplitRow[] {
+  const N = "(\\d+(?:[.,]\\d+)?)", S = "\\s*[*xX×]\\s*";
+  const re = new RegExp(`\\(?\\s*${N}${S}${N}${S}${N}(?:\\s*\\))?(?:(?:\\s*[*xX×=@]\\s*|\\s+)(\\d+)(?![.,]?\\d*\\s*[*xX×])\\s*(?:plts?|pallets?|pcs|pkgs?|ctns?|cartons?|kiện|thùng)?(?![A-Za-z])|\\s*(?:plts?|pcs|ctns?)(?![A-Za-z]))?`, "gi");
+  const out: SplitRow[] = []; let k = 0;
+  for (const raw of txt.split(/\r?\n/)) {
+    const line = raw.replace(/\t/g, " ").trim(); if (!line) continue;
+    re.lastIndex = 0; const ps: { L: number; W: number; H: number; n: number }[] = []; let m: RegExpExecArray | null, first = -1;
+    while ((m = re.exec(line))) { if (first < 0) first = m.index; ps.push({ L: num(m[1])!, W: num(m[2])!, H: num(m[3])!, n: m[4] ? +m[4] : 1 }); }
+    const name = first > 0 ? line.slice(0, first).replace(/[\s:;,\-–|(]+$/, "").trim() : "";
+    const hb = name && /[A-Za-zÀ-ỹ0-9]/.test(name) ? name : `${pre}${start + k}`; k++;
+    if (!ps.length) { out.push({ hb, L: 0, W: 0, H: 0, n: 0, src: raw.trim(), first: true, bad: true }); continue; }
+    ps.forEach((p, i) => out.push({ hb, ...p, src: raw.trim(), first: i === 0 }));
+  }
+  return out;
+}
