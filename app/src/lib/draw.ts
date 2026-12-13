@@ -90,13 +90,22 @@ export function elevSVG(U: any, j: number, col: (h: string) => string, std: numb
   for (const p of U.pos.filter((p: any) => j >= p.j && j < p.j + p.m)) {
     let y = top; const bx = p.ox, ba = p.oa;
     const sk0 = p.stack.length ? p.stack[0].sk || 0 : 0; if (sk0) { y -= sk0; s += skidSvg(bx, y, ba, sk0); }
+    for (const c of (p.side || []).filter((c: any) => !c.pal)) { const G = sideGrid(c); const pal = !!c.pal;
+      // vẽ trước chồng: phần nằm sau/trước chồng bị chồng che, phần đặt cạnh theo X vẫn thấy
+      // carton: khối thật theo chiều X (đè nhau theo chiều sâu thì chồng màu); pallet đặt cạnh phía sau chỉ viền
+      const ext = pal ? (c.dy ? Math.min(c.w, G.ua) : G.ua) : Math.min(c.w, G.na * G.cl), x0 = bx + ba / 2 + c.dx - ext / 2, hh = G.layers * c.H, yy = top - c.z - hh, back = pal && c.dy;
+      s += back ? `<rect x="${x0 + 0.5}" y="${yy}" width="${ext - 1}" height="${hh}" fill="none" stroke="${INK}" stroke-width="1.2" stroke-dasharray="4 3"/>`
+        : `<rect x="${x0 + 0.5}" y="${yy}" width="${Math.max(1, ext - 1)}" height="${hh}" fill="${col(c.hb)}" fill-opacity="${pal ? ".45" : ".55"}" stroke="${col(c.hb)}" stroke-width="1"/>`;
+      if (pal || (ext >= 30 && hh >= 13)) s += `<text x="${x0 + ext / 2}" y="${yy + hh - 4}" text-anchor="middle" font-size="9.5" font-weight="600" fill="${back ? INK : onFill(col(c.hb))}">${pal ? esc(short(c.hb)) + " " + f1(c.H) : "×" + c.n}${back ? " (sau)" : ""}</text>`; }
     p.stack.forEach((q: any, k: number) => { const w = k ? upX(q, p) : ba; const x = bx + (ba - w) / 2 + (q.sx || 0); y -= q.H; s += box(x, y, w, q.H, col(q.hb), short(q.hb), f1(q.H), q.ns); });
     for (const c of p.cart) { if (c.sk) { y -= c.sk; s += skidSvg(bx, y, ba, c.sk); } y -= c.h; s += `<rect x="${bx + 1}" y="${y}" width="${ba - 2}" height="${c.h}" fill="${col(c.hb)}" fill-opacity=".3" stroke="${col(c.hb)}" stroke-width="1.2"/><text x="${bx + ba / 2}" y="${y + c.h / 2 + 4}" text-anchor="middle" font-size="10" font-weight="600" fill="${INK}">CTN ${esc(short(c.hb))} ${c.fluid ? f2(c.cbm || 0) + " CBM" : "×" + c.n}</text>`; }
-    for (const c of p.side || []) { const G = sideGrid(c); const ext = c.dy ? Math.min(c.w, G.ua) : G.ua; const x0 = bx + ba / 2 + c.dx - ext / 2, hh = G.layers * c.H, yy = top - c.z - hh;
-      // a gap beside the piece along X shows in this view; one in front of or behind it is only outlined
-      s += c.dy ? `<rect x="${x0 + 0.5}" y="${yy}" width="${ext - 1}" height="${hh}" fill="none" stroke="${INK}" stroke-width="1.2" stroke-dasharray="4 3"/>`
-        : `<rect x="${x0 + 0.5}" y="${yy}" width="${ext - 1}" height="${hh}" fill="${col(c.hb)}" fill-opacity=".45" stroke="${col(c.hb)}" stroke-width="1.2"/>`;
-      s += `<text x="${x0 + ext / 2}" y="${yy + hh - 5}" text-anchor="middle" font-size="9.5" font-weight="600" fill="${c.dy ? INK : onFill(col(c.hb))}">${c.pal ? esc(short(c.hb)) + " " + f1(c.H) : "CTN ×" + c.n}${c.dy ? " (sau)" : ""}</text>`; }
+    for (const c of (p.side || []).filter((c: any) => c.pal)) { const G = sideGrid(c); const pal = !!c.pal;
+      // vẽ trước chồng: phần nằm sau/trước chồng bị chồng che, phần đặt cạnh theo X vẫn thấy
+      // carton: khối thật theo chiều X (đè nhau theo chiều sâu thì chồng màu); pallet đặt cạnh phía sau chỉ viền
+      const ext = pal ? (c.dy ? Math.min(c.w, G.ua) : G.ua) : Math.min(c.w, G.na * G.cl), x0 = bx + ba / 2 + c.dx - ext / 2, hh = G.layers * c.H, yy = top - c.z - hh, back = pal && c.dy;
+      s += back ? `<rect x="${x0 + 0.5}" y="${yy}" width="${ext - 1}" height="${hh}" fill="none" stroke="${INK}" stroke-width="1.2" stroke-dasharray="4 3"/>`
+        : `<rect x="${x0 + 0.5}" y="${yy}" width="${Math.max(1, ext - 1)}" height="${hh}" fill="${col(c.hb)}" fill-opacity="${pal ? ".45" : ".55"}" stroke="${col(c.hb)}" stroke-width="1"/>`;
+      if (pal || (ext >= 30 && hh >= 13)) s += `<text x="${x0 + ext / 2}" y="${yy + hh - 4}" text-anchor="middle" font-size="9.5" font-weight="600" fill="${back ? INK : onFill(col(c.hb))}">${pal ? esc(short(c.hb)) + " " + f1(c.H) : "×" + c.n}${back ? " (sau)" : ""}</text>`; }
     const cw = p.x1 - p.x0;
     const sw = p.stack.length ? Math.min(ba, sL <= ba + 2 ? sL : sW) : Math.min(cw, sL <= cw ? sL : sW);
     for (let k = 0; k < p.std; k++) { y -= sH; s += `<rect x="${bx + (ba - sw) / 2 + 1}" y="${y}" width="${sw - 2}" height="${sH}" fill="none" stroke="${MUT}" stroke-width="1.2" stroke-dasharray="5 4"/><text x="${bx + ba / 2}" y="${y + sH / 2 + 4}" text-anchor="middle" font-size="10" fill="${MUT}">kiện TC</text>`; }
