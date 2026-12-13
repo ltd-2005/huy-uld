@@ -167,7 +167,15 @@ export function sectionSVG(T: any, clr: number) {
     let q = ""; for (let u = 0; u <= len; u += 2) q += (u ? "L" : "M") + (ox + u) + " " + (H - fn(Math.min(u, len)) + clr);
     return `<path d="${p}" fill="${CARD}" stroke="${ACC}" stroke-width="1.6"/><path d="${q}" fill="none" stroke="${RED}" stroke-width="1" stroke-dasharray="5 4"/>`;
   };
-  const s = sec(T.Y, (y) => T.c(159, y), 0) + sec(X, (x) => T.c(x, T.Y - 1), T.Y + 40) +
+  // view along each side: the outline is the highest point across the other side (what you see standing there)
+  const silX = (x: number) => { let m = 0; for (let y = 0; y <= T.Y; y += 2) m = Math.max(m, T.c(x, Math.min(y, T.Y - 0.01))); return m; };
+  const silY = (y: number) => { let m = 0; for (let x = 0; x <= X; x += 2) m = Math.max(m, T.c(Math.min(x, X - 0.01), y)); return m; };
+  const edge = (x: number) => T.c(x, T.Y - 1);
+  let low = ""; if ([0, 80, 159, 240, 318].some((x) => Math.abs(edge(Math.min(x, X - 0.01)) - silX(Math.min(x, X - 0.01))) > 1)) {
+    let q = ""; for (let u = 0; u <= X; u += 2) q += (u ? "L" : "M") + (T.Y + 40 + u) + " " + (H - edge(Math.min(u, X - 0.01)));
+    low = `<path d="${q}" fill="none" stroke="${ACC}" stroke-width="1" stroke-dasharray="2 3" opacity=".7"/><text x="${T.Y + 40 + X - 4}" y="${H - edge(X - 0.01) + 12}" text-anchor="end" font-size="10" fill="${MUT}">mép ${Math.round(edge(X - 0.01))}</text>`;
+  }
+  const s = sec(T.Y, silY, 0) + sec(X, silX, T.Y + 40) + low +
     `<text x="${T.Y / 2}" y="${H + 16}" text-anchor="middle" font-size="11" fill="${MUT}">cạnh ${T.Y}</text><text x="${T.Y + 40 + X / 2}" y="${H + 16}" text-anchor="middle" font-size="11" fill="${MUT}">cạnh 318</text><text x="-4" y="4" text-anchor="end" font-size="11" fill="${MUT}" class="mono">${T.top}</text>`;
   return { vb: `-30 -16 ${T.Y + X + 84} ${H + 44}`, s };
 }
