@@ -125,15 +125,17 @@ export class Viewer {
         this.grp.add(im);
       }
       for (const c of p.cart) {
-        if (c.volOnly) { this.addBox(cx, y + c.h / 2, cz, a - 2, c.h - 0.4, b - 2, col(c.hb), lv, dl(), `<b>${esc(c.hb)}</b> · hàng theo CBM<br>${c.fluid ? "" : c.n + " kiện · "}${f2(c.cbm || 0)} CBM`, 0.55); y += c.h; lv++; continue; }
-        let cl = c.L, cw = c.W, na = Math.floor(a / cl), nb = Math.floor(b / cw);
-        if (Math.floor(a / c.W) * Math.floor(b / c.L) > na * nb) { cl = c.W; cw = c.L; na = Math.floor(a / cl); nb = Math.floor(b / cw); }
+        if (c.off) y += c.off;
+        const A = c.fw ?? a, B = c.fd ?? b, X = cx + (c.fx || 0), Z = cz + (c.fy || 0);
+        if (c.volOnly) { this.addBox(X, y + c.h / 2, Z, A - 2, c.h - 0.4, B - 2, col(c.hb), lv, dl(), `<b>${esc(c.hb)}</b> · hàng theo CBM<br>${c.fluid ? "" : c.n + " kiện · "}${f2(c.cbm || 0)} CBM`, 0.55); y += c.h; lv++; continue; }
+        let cl = c.L, cw = c.W, na = Math.floor(A / cl), nb = Math.floor(B / cw);
+        if (Math.floor(A / c.W) * Math.floor(B / c.L) > na * nb) { cl = c.W; cw = c.L; na = Math.floor(A / cl); nb = Math.floor(B / cw); }
         const per = Math.max(1, na * nb), layers = Math.ceil(c.n / per);
         const im = new THREE.InstancedMesh(this.boxG, this.mat(col(c.hb), 0.92), c.n);
         im.userData = { lv, ty: 0, delay: dl(), info: `<b>${esc(c.hb)}</b> · carton ${c.L}×${c.W}×${c.H}<br>${c.n} kiện trên vị trí ${p.j + 1}-${p.i + 1}` };
         const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s3 = new THREE.Vector3(cl - 1.2, c.H - 1, cw - 1.2);
         for (let t = 0; t < c.n; t++) { const L2 = Math.floor(t / per), r2 = t % per, ia = r2 % na, ib = Math.floor(r2 / na);
-          m4.compose(new THREE.Vector3(cx - (na * cl) / 2 + cl * (ia + 0.5), y + c.H * (L2 + 0.5), cz - (nb * cw) / 2 + cw * (ib + 0.5)), q4, s3); im.setMatrixAt(t, m4); }
+          m4.compose(new THREE.Vector3(X - (na * cl) / 2 + cl * (ia + 0.5), y + c.H * (L2 + 0.5), Z - (nb * cw) / 2 + cw * (ib + 0.5)), q4, s3); im.setMatrixAt(t, m4); }
         this.grp.add(im); y += layers * c.H; lv += layers;
       }
       if (p.std) {
