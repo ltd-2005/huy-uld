@@ -18,7 +18,13 @@ export function Summary({ r, std }: { r: any; std: number[] }) {
     [String(r.std), `Chỗ kiện ${std.join("×")}`, "ok"],
     [nf(kg), "Kg đã xếp", ""],
   ];
-  return (
+  // CBM còn trống (Đạt 2026-12-17: một dòng ở đầu trang kết quả)
+  const cap = r.Us.reduce((a: number, U: any) => a + (U.cap || 0), 0), load = r.Us.reduce((a: number, U: any) => a + (U.pv || 0) + (U.cv || 0), 0);
+  const has = r.Us.filter((U: any) => U.has), freeHas = has.reduce((a: number, U: any) => a + Math.max(0, U.cap - U.pv - U.cv), 0);
+  const empty = r.Us.length - has.length, freeEmpty = r.Us.filter((U: any) => !U.has).reduce((a: number, U: any) => a + (U.cap || 0), 0);
+  return (<div>
+    <p className="mb-3 text-[15px] text-ink-2">Còn trống <b className="num text-[17px] font-semibold text-good">{f2(Math.max(0, cap - load))}</b> CBM trên tổng <span className="num">{f2(cap)}</span> CBM contour
+      <span className="text-mut"> · đã xếp <span className="num">{f2(load)}</span> CBM ({cap ? Math.round((load / cap) * 100) : 0}%) · mâm đang có hàng còn <span className="num">{f2(freeHas)}</span> CBM{empty ? <> · {empty} mâm trống <span className="num">{f2(freeEmpty)}</span> CBM</> : null}</span></p>
     <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-3 lg:grid-cols-5 [&>*:last-child]:col-span-2 lg:[&>*:last-child]:col-span-1">
       {items.map(([v, l, c], i) => (
         <div key={i} className="bg-surface px-5 py-4">
@@ -26,7 +32,7 @@ export function Summary({ r, std }: { r: any; std: number[] }) {
           <RollingText text={v} className={cn("mt-1 block text-[26px] font-semibold leading-tight", c === "bad" ? "text-pen" : c === "ok" ? "text-good" : "text-ink")} />
         </div>
       ))}
-    </div>
+    </div></div>
   );
 }
 /** One-line answer for step 3: is everything on, and if not, what to do next */

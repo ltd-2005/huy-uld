@@ -59,7 +59,8 @@ function commit(pos,U,r,addKg){U.tall+=nTall(r.s)-nTall(pos.stack);
 const stackH=p=>p.stack.reduce((s,q)=>s+q.H,p.stack.length?(p.stack[0].sk||0):0);
 /** cách chồng thêm tốt nhất lên chồng st (cao nhất, ít kiện nhất); cnt0/kg0: phần đã lấy sẵn */
 function bestFill(U,pos,kinds,deep,st,cnt0,kg0){
- const ks=kinds.filter(k=>k.list.length);if(!ks.length)return null;
+ // kiện NST (không chồng) được nằm trên cùng chồng khác: thử chúng trước để làm "nắp" chồng, kiện thường vẫn chen được bên dưới
+ const ks=kinds.filter(k=>k.list.length).sort((a,b)=>(b.rep.ns?1:0)-(a.rep.ns?1:0));if(!ks.length)return null;
  const left=(k,cnt)=>k.list.length-(cnt.get(k)||0);
  let best=null;
  const greedy=(cur,cnt,kg)=>{let again=true;
@@ -85,7 +86,8 @@ function fillPos(U,pos,kinds,deep){
  if(pos.deck)return;const st=pos.stack;if(!st.length||st[st.length-1].ns)return;
  const best=bestFill(U,pos,kinds,deep,st,new Map(),0);if(best)takeFill(U,pos,kinds,st,best.cnt)}
 // thứ tự chọn kiện làm đế chồng mới: kiện to (thể tích) trước, kiện nhỏ lấp sau
-const baseOrder=kinds=>[...kinds].filter(k=>k.list.length).sort((a,b)=>b.rep.L*b.rep.W*(b.rep.H+(b.rep.sk||0))-a.rep.L*a.rep.W*(a.rep.H+(a.rep.sk||0))||b.list.length-a.list.length);
+// kiện NST làm đế sau cùng: trước hết để chúng nằm trên các chồng kiện thường (không gì đè lên chúng là đủ)
+const baseOrder=kinds=>[...kinds].filter(k=>k.list.length).sort((a,b)=>(a.rep.ns?1:0)-(b.rep.ns?1:0)||b.rep.L*b.rep.W*(b.rep.H+(b.rep.sk||0))-a.rep.L*a.rep.W*(a.rep.H+(a.rep.sk||0))||b.list.length-a.list.length);
 /** chu vi chạm vách mâm hoặc chồng khác (đặt sát nhau, không để khe lẻ) */
 function contact(U,x0,y0,a,b){const x1=x0+a,y1=y0+b;let c=0;
  if(x0<0.5)c+=b;if(x1>X-0.5)c+=b;if(y0<0.5)c+=a;if(y1>U.Y-0.5)c+=a;
@@ -568,6 +570,17 @@ function runOnce(defs,groups,cgs,opt,slot,cvol){
   if(!done)done=bestPack(Us,g.pieces,true);
   merge(done,g.key);
   unP.push(...done.un)}
+ // NST chỉ cần không có gì đè lên, vẫn được nằm trên chồng khác (Đạt 2026-12-17). Các lô xếp lần lượt nên lô trước
+ // có thể đã tự chồng kín, kiện NST lô sau phải nằm sàn hoặc bị thừa: xếp lại cả mâm cùng kiện thừa, chỉ nhận khi xếp thêm được.
+ if(unP.length)for(let ix=0;ix<Us.length;ix++){const U=Us[ix];if(U.decks.length)continue;
+  const own=U.pos.flatMap(q=>q.stack);if(!own.length)continue;
+  const add=unP.filter(p=>!p.keep||U.groups.has(p.grp)||!Us.some(V=>V!==U&&V.groups.has(p.grp)));
+  if(!add.length||(!own.some(p=>p.ns)&&!add.some(p=>p.ns)))continue;
+  const E={...cloneU(U),pos:[],decks:[],kg:0,tall:0};const r=bestPack([E],[...own,...add]);
+  const un=new Set(r.un.map(p=>p.id));if(own.some(p=>un.has(p.id)))continue;
+  const got=add.filter(p=>!un.has(p.id));if(!got.length)continue;
+  const N=r.Us[0];for(const p of got)N.groups.add(p.grp);Us[ix]=N;
+  const gi=new Set(got.map(p=>p.id));const rest=unP.filter(p=>!gi.has(p.id));unP.length=0;unP.push(...rest)}
  if(unP.length){const left=sidePallets(Us,unP);unP.length=0;unP.push(...left)}
  for(const U of Us)finalize(U);
  const cr=placeCartons(Us,cgs.map(c=>({...c})),opt,cvol);
