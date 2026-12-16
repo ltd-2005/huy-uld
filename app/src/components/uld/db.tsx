@@ -71,8 +71,8 @@ export function Stepper({ value, onChange, label }: { value: number; onChange: (
   return (
     <div className="inline-flex items-center rounded-lg border border-[var(--field-line)] bg-surface">
       <button type="button" className="press px-3 py-1.5 text-[16px] text-ink-2 hover:bg-hover" aria-label="Bớt" onClick={() => onChange(Math.max(0, value - 1))}>−</button>
-      <input className="num w-12 bg-transparent py-1.5 text-center text-[16px] font-semibold outline-none" type="number" min="0" value={value} aria-label={label}
-        onChange={(e) => onChange(Math.max(0, Math.round(+e.target.value || 0)))} style={{ color: value > 0 ? "var(--ink)" : "var(--mut)" }} />
+      <input className="num w-12 bg-transparent py-1.5 text-center text-[16px] font-semibold outline-none" type="text" inputMode="numeric" placeholder="0" value={value ? String(value) : ""} aria-label={label}
+        onFocus={(e) => e.currentTarget.select()} onClick={(e) => e.currentTarget.select()} onChange={(e) => onChange(Math.max(0, Math.min(99, parseInt(e.target.value.replace(/\D/g, "") || "0", 10))))} />
       <button type="button" className="press px-3 py-1.5 text-[16px] text-ink-2 hover:bg-hover" aria-label="Thêm" onClick={() => onChange(value + 1)}>+</button>
     </div>
   );

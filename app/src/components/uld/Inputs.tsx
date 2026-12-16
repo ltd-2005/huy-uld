@@ -96,10 +96,13 @@ export function RowsEditor({ S, set, onDemo }: P) {
   const HEAD: [string, string][] = [["HB", ""], ["MB", ""], ["PCS", "kiện"], ["Kg", "tổng"], ["CBM", ""], ["L", "cm"], ["W", "cm"], ["H", "cm"]];
   const WID = ["w-[190px] min-w-[130px]", "w-[96px]", "w-[76px]", "w-[100px]", "w-[92px]", "w-[78px]", "w-[78px]", "w-[78px]"];
   const setSplit = (i: number, v: boolean) => { const hb = S.rows[i].hb.trim(); set((s) => ({ ...s, rows: s.rows.map((x, k) => (k === i || (hb && x.hb.trim() === hb) ? { ...x, split: v } : x)) })); };
-  const setAll = (k: "skid" | "split", v: any) => set((s) => ({ ...s, rows: s.rows.map((x) => ({ ...x, [k]: v })) }));
+  const setAll = (k: "skid" | "split" | "ns", v: any) => set((s) => ({ ...s, rows: s.rows.map((x) => ({ ...x, [k]: v })) }));
   const TYPE_L: Record<string, string> = { auto: "Tự động", pal: "Pallet", ctn: "Carton", cbm: "CTN theo CBM" };
   // only what differs from the defaults (tự động, giá gỗ 8, không tách, cho chồng) is spelled out
-  const optSummary = (r: Row) => [r.type !== "auto" && TYPE_L[r.type], String(r.skid ?? "8") !== "8" && (String(r.skid) === "0" ? "Không giá" : `Giá ${r.skid}`), r.split && "Được tách", r.ns && "Không chồng"].filter(Boolean) as string[];
+  const optSummary = (r: Row) => [r.type !== "auto" && TYPE_L[r.type], r.split && "Được tách"].filter(Boolean) as string[];
+  const SKIDS: [string, string, string][] = [["8", "8", "Giá gỗ 8 cm"], ["15", "15", "Giá gỗ 15 cm"], ["0", "Không", "Không kê giá"]];
+  const skidOf = (r: Row) => String(r.skid ?? "8");
+  const nsAll = S.rows.length > 0 && S.rows.every((r) => r.ns);
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -122,11 +125,13 @@ export function RowsEditor({ S, set, onDemo }: P) {
       )}
       <p className="mb-2 text-[13.5px] text-ink-2">Dùng như Excel: kéo chuột hoặc Shift+bấm để chọn vùng, bấm tên cột để chọn cả cột, rồi Ctrl+C / Ctrl+V. Dán một cột từ Excel vào ô đầu tiên là bảng tự điền xuống và thêm dòng. Mũi tên, Enter để di chuyển; Delete xóa vùng đã chọn.{pasted && <span className="ml-2 font-medium text-good">{pasted}</span>}</p>
       <div ref={wrap} tabIndex={-1} onCopy={onCopy} onPaste={onPaste} onKeyDown={onKey} className="sheet card overflow-x-auto outline-none">
-        <table className="w-full min-w-[900px] border-collapse text-[14px]">
+        <table className="w-full min-w-[1040px] border-collapse text-[14px]">
           <thead><tr>
             <th className="sh-h w-10 text-right">#</th>
             {HEAD.map(([l, u], c) => <th key={l} className={cn("sh-h sh-pick", c >= 2 && "text-right", c === 0 && "sticky left-0 z-[2]", WID[c], box && c >= box.ca && c <= box.cb && "sh-on")} onMouseDown={(e) => { e.preventDefault(); pickCol(c); }} title={`Chọn cả cột ${l}`}>{l}{u && <span className="ml-1 font-normal text-mut">{u}</span>}</th>)}
-            <th className="sh-h min-w-[200px]" title="Loại kiện, giá gỗ, tách HB, không chồng">Tùy chọn</th><th className="sh-h w-9"></th>
+            <th className="sh-h w-[150px]" title="Chiều cao giá gỗ kê dưới kiện, cộng vào chồng">Giá gỗ <span className="font-normal text-mut">cm</span></th>
+            <th className="sh-h w-[58px] text-center" title="NST: không cho chồng gì lên trên kiện này"><span className="inline-flex items-center gap-1.5">NST<Tick size={15} checked={nsAll} onChange={() => setAll("ns", !nsAll)} label={nsAll ? "Bỏ NST cả bảng" : "NST cả bảng"} /></span></th>
+            <th className="sh-h min-w-[140px]" title="Loại kiện, tách HB">Tùy chọn</th><th className="sh-h w-9"></th>
           </tr></thead>
           <tbody>
             {S.rows.map((r, i) => { const sm = optSummary(r); const on = ex === i; const cbm = r.type === "cbm"; return (<Fragment key={i}>
@@ -138,30 +143,33 @@ export function RowsEditor({ S, set, onDemo }: P) {
                     <input {...cellEv(i, c)} className={cn("sh-in", c >= 2 && "num text-right", c === 0 && "font-medium")} inputMode={c >= 2 ? "decimal" : undefined} autoComplete="off" spellCheck={false}
                       value={off ? "" : String(r[k] ?? "")} disabled={off} placeholder={off ? "–" : ph} aria-label={`${HEAD[c][0]} dòng ${i + 1}`}
                       onChange={(e) => upd(i, k, e.target.value)} onBlur={(e) => { const v = norm(k, e.target.value); if (v !== r[k]) upd(i, k, v); }} /></td>; })}
+                <td className="sh-c px-1"><div role="radiogroup" aria-label={`Giá gỗ dòng ${i + 1}`} className="inline-flex rounded-[8px] bg-hover p-[2px]">
+                  {SKIDS.map(([v, l, t]) => { const a = skidOf(r) === v; return <button key={v} type="button" role="radio" aria-checked={a} title={t} aria-label={t} onClick={() => upd(i, "skid", v)}
+                    className={cn("press num rounded-[6px] px-2 py-[3px] text-[13px]", a ? "bg-surface font-semibold text-ink shadow-card" : "text-mut hover:text-ink")}>{l}</button>; })}</div></td>
+                <td className="sh-c text-center"><span className="inline-flex h-8 items-center"><Tick size={17} checked={!!r.ns} onChange={() => upd(i, "ns", !r.ns)} label={`NST (không chồng) dòng ${i + 1}`} /></span></td>
                 <td className="sh-c px-1"><button type="button" onClick={() => setEx(on ? null : i)} aria-expanded={on} className={cn("press flex h-8 w-full items-center gap-1.5 rounded-md px-2 text-left text-[13.5px] hover:bg-hover", sm.length ? "font-medium text-ink" : "text-mut")}>
                   <span className="truncate">{sm.length ? sm.join(" · ") : "Mặc định"}</span><ChevronDown size={14} className={cn("ml-auto shrink-0 text-mut", on && "rotate-180")} /></button></td>
                 <td className="sh-c"><button className="press inline-flex h-8 w-8 items-center justify-center rounded-full text-mut opacity-40 hover:bg-hover hover:text-pen group-hover:opacity-100" aria-label="Xóa dòng" onClick={() => { setSel(null); set((s) => { const rows = s.rows.filter((_, k) => k !== i); return { ...s, rows: rows.length ? rows : [blank()] }; }); }}><XIcon size={15} /></button></td>
               </tr>
-              {on && <tr className="bg-hover/50"><td colSpan={11} className="sh-c px-1 pb-3 pt-2 md:pl-12">
+              {on && <tr className="bg-hover/50"><td colSpan={13} className="sh-c px-1 pb-3 pt-2 md:pl-12">
                 <div className="sticky left-0 flex max-w-[calc(100vw-56px)] flex-wrap items-end gap-x-4 gap-y-3 md:max-w-none">
                   <label className="block w-[160px]"><span className="label mb-1 block">Loại</span><select className="field" value={r.type} onChange={(e) => upd(i, "type", e.target.value)}><option value="auto">Tự động</option><option value="pal">Pallet</option><option value="ctn">Carton</option><option value="cbm">CTN theo CBM</option></select></label>
-                  <label className="block w-[140px]"><span className="label mb-1 block">Giá gỗ</span><select className="field" value={r.skid ?? "8"} onChange={(e) => upd(i, "skid", e.target.value)}><option value="8">Giá gỗ 8</option><option value="15">Giá gỗ 15</option><option value="0">Không giá</option></select></label>
                   <label className="block w-[150px]"><span className="label mb-1 block">Tách HB</span><select className="field" value={r.split ? "1" : "0"} onChange={(e) => setSplit(i, e.target.value === "1")}><option value="0">Không tách</option><option value="1">Được tách</option></select></label>
-                  <span className="flex h-[38px] items-center gap-2 text-[14px]"><Tick checked={!!r.ns} onChange={() => upd(i, "ns", !r.ns)} label="Không chồng" />Không cho chồng lên trên</span>
                   <button type="button" className="btn btn-ghost ml-auto" onClick={() => setEx(null)}>Xong</button>
                 </div></td></tr>}
             </Fragment>); })}
-            <tr><td className="sh-n"></td><td colSpan={10} className="sh-c"><button type="button" className="press flex h-8 w-full items-center gap-1.5 px-2 text-left text-[13.5px] text-ink-2 hover:bg-hover hover:text-ink" onClick={() => { set((s) => ({ ...s, rows: [...s.rows, blank()] })); focusCell(S.rows.length, 0); }}><Plus size={14} />Thêm dòng</button></td></tr>
+            <tr><td className="sh-n"></td><td colSpan={12} className="sh-c"><button type="button" className="press flex h-8 w-full items-center gap-1.5 px-2 text-left text-[13.5px] text-ink-2 hover:bg-hover hover:text-ink" onClick={() => { set((s) => ({ ...s, rows: [...s.rows, blank()] })); focusCell(S.rows.length, 0); }}><Plus size={14} />Thêm dòng</button></td></tr>
           </tbody>
           <tfoot><tr className="text-[13.5px]">
-            <td className="sh-f"></td><td colSpan={2} className="sh-f font-semibold text-ink-2">Tổng</td><td className="sh-f num text-right font-semibold">{nf(pcs)}</td><td className="sh-f num text-right font-semibold">{nf(kg)}</td><td className="sh-f num text-right font-semibold">{f2(vol)}</td><td colSpan={5} className="sh-f text-mut"><span className="num">{np}</span> pallet · <span className="num">{nc}</span> carton</td>
+            <td className="sh-f"></td><td colSpan={2} className="sh-f font-semibold text-ink-2">Tổng</td><td className="sh-f num text-right font-semibold">{nf(pcs)}</td><td className="sh-f num text-right font-semibold">{nf(kg)}</td><td className="sh-f num text-right font-semibold">{f2(vol)}</td><td colSpan={7} className="sh-f text-mut"><span className="num">{np}</span> pallet · <span className="num">{nc}</span> carton</td>
           </tr></tfoot>
         </table>
       </div>
       <ul className="mt-4 max-w-[900px] space-y-1 text-[12.5px] text-mut">
-        <li><b className="font-medium text-ink-2">Tùy chọn.</b> Mặc định là Tự động, giá gỗ 8, không tách HB, cho chồng. Bấm vào ô để đổi từng dòng, hoặc dùng "Cả bảng" để đổi mọi dòng một lần.</li>
+        <li><b className="font-medium text-ink-2">Tùy chọn.</b> Giá gỗ và NST chọn ngay trên dòng. Ô Tùy chọn (mặc định Tự động, không tách HB) bấm vào để đổi loại kiện và tách HB. "Cả bảng" và ô tick NST ở tiêu đề đổi mọi dòng một lần.</li>
         <li><b className="font-medium text-ink-2">Loại.</b> "Tự động": có kích thước và cạnh dài từ 80 cm là pallet, còn lại là carton. "CTN theo CBM" chỉ cần nhập CBM, web rải vào chỗ trống còn dư.</li>
-        <li><b className="font-medium text-ink-2">Giá.</b> Chiều cao giá gỗ (8 hoặc 15 cm) được cộng vào chồng, kê dưới kiện dưới cùng. Chọn "Không giá" cho kiện không cần kê.</li>
+        <li><b className="font-medium text-ink-2">Giá.</b> Chiều cao giá gỗ (8 hoặc 15 cm) được cộng vào chồng, kê dưới kiện dưới cùng. Chọn "Không" cho kiện không cần kê.</li>
+        <li><b className="font-medium text-ink-2">NST.</b> Tick khi kiện không cho chồng gì lên trên (non-stack). Kiện NST vừa W2 được ưu tiên đưa vào W2.</li>
         <li><b className="font-medium text-ink-2">Tách HB.</b> "Không tách" thì mọi kiện của HB đi chung một mâm; "Được tách" thì xếp mix thoải mái. MB chỉ để ghi chú.</li>
       </ul>
     </div>
