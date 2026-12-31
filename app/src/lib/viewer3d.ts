@@ -168,10 +168,15 @@ export class Viewer {
       let y = dk.z; const cx = sx + dk.x0 + k * dk.a + dk.a / 2, cz = sz + dk.y0 + dk.b / 2;
       const lv0 = 1 + Math.max(0, ...U.pos.filter((p: any) => p.j === dk.j).map((p: any) => p.stack.length));
       t.forEach((q: any, L: number) => {
-        this.addBox(cx, y + q.H / 2, cz, dk.a - 0.6, q.H - 0.4, dk.b - 0.6, col(q.hb), lv0 + L, animate && !this.reduce ? 0.5 + di * 0.1 + k * 0.06 + L * 0.16 : 0,
-          `<b>${esc(q.hb)}</b>${q.mb ? " · " + esc(q.mb) : ""}<br>${q.L}×${q.W}×${f1(q.H)} cm · ${nf(q.kg)} kg<br>Tầng xoay trên dãy ${dk.j + 1}: đặt ngang ${dk.a}×${dk.b}, cách mép ${f1(dk.y0)} cm, trần ở đó ${f1(dk.c)}`);
+        this.addBox(cx, y + q.H / 2, cz, dk.a - 0.6, q.H - 0.4, dk.b - 0.6, col(q.hb), lv0 + L, animate && !this.reduce ? 0.5 + Math.min(di, 8) * 0.1 + k * 0.06 + L * 0.16 : 0,
+          `<b>${esc(q.hb)}</b>${q.mb ? " · " + esc(q.mb) : ""}<br>${q.L}×${q.W}×${f1(q.H)} cm · ${nf(q.kg)} kg<br>Tầng trên: đặt ${dk.a}×${dk.b} ở độ cao ${f1(dk.z)}, cách mép trái ${f1(dk.x0)}, cách cạnh trước ${f1(dk.y0)} cm, trần ở đó ${f1(dk.c)}`);
         y += q.H; });
     }));
+    for (const b of U.stdBox || []) {
+      const e = new THREE.LineSegments(this.edgeG, new THREE.LineDashedMaterial({ color: this.dark ? 0x8d897f : 0x8a877e, dashSize: 6, gapSize: 4 }));
+      e.userData = { own: 1, std: 1, lv: 2, ty: b.z + sH / 2, delay: 0.6 }; e.scale.set(b.a - 2, sH - 1, b.b - 2);
+      e.position.set(sx + b.x0 + b.a / 2, b.z + sH / 2, sz + b.y0 + b.b / 2); e.computeLineDistances(); this.grp.add(e);
+    }
     this.applyToggles();
     this.t0 = performance.now(); this.animating = true;
     if (!this.reduce && animate) this.grp.children.forEach((m) => { if (m.userData.ty !== undefined) m.position.y = m.userData.ty + 70; });

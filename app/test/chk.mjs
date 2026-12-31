@@ -14,4 +14,10 @@ export function check(U,E){/* va chạm 3D toàn mâm */
   if(x0<-1||x1>X+1||y0<-1||y1>Y+1)errs.push(`${b.n} ra ngoài sàn`);
   const c=E.minCeil(U.T,Math.max(0,x0),Math.min(X,x1),Math.max(0,y0),Math.min(Y,y1))-(U.clr||0);if(b.z1>c+0.6)errs.push(`${b.n} chạm trần ${b.z1.toFixed(1)}>${c}`)}
  for(let i=0;i<B.length;i++)for(let j=i+1;j<B.length;j++){const a=B[i],b=B[j];const ox=Math.min(a.x+a.w/2,b.x+b.w/2)-Math.max(a.x-a.w/2,b.x-b.w/2),oy=Math.min(a.y+a.d/2,b.y+b.d/2)-Math.max(a.y-a.d/2,b.y-b.d/2),oz=Math.min(a.z1,b.z1)-Math.max(a.z0,b.z0);if(ox>0.5&&oy>0.5&&oz>0.5)errs.push(`đè ${a.n}/${b.n} ${ox.toFixed(1)}x${oy.toFixed(1)}x${oz.toFixed(1)} [${a.w}x${a.d}@${a.x},${a.y}|${b.w}x${b.d}@${b.x},${b.y}]`)}
+ // tầng trên: mỗi kiện phải có hàng đỡ bên dưới (≥70% đáy, khe hẹp giữa hai chồng bắc qua được) và không đè lên kiện NST
+ const tops=B.filter(b=>!b.n.includes(' R')&&!b.n.includes(' C'));
+ for(const dk of U.decks||[])dk.slots.forEach((t,k)=>{const x0=dk.x0+k*dk.a,x1=x0+dk.a,y0=dk.y0,y1=y0+dk.b;let s=0;
+  for(const b of tops)if(Math.abs(b.z1-dk.z)<=1.51)s+=Math.max(0,Math.min(x1,b.x+b.w/2)-Math.max(x0,b.x-b.w/2))*Math.max(0,Math.min(y1,b.y+b.d/2)-Math.max(y0,b.y-b.d/2));
+  if(s<0.7*dk.a*dk.b)errs.push(`D${t[0].hb} thiếu mặt đỡ ${Math.round(s/dk.a/dk.b*100)}%`);
+  for(const q of U.pos){const n=q.stack[q.stack.length-1];if(n&&n.ns&&q.x0<x1-0.5&&q.x1>x0+0.5&&q.y0<y1-0.5&&q.y1>y0+0.5&&Math.abs(q.stack.reduce((a,z)=>a+z.H,q.stack[0].sk||0)-dk.z)<1.6)errs.push(`D${t[0].hb} đè lên NST ${n.hb}`)}});
  return errs}

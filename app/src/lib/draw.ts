@@ -49,7 +49,9 @@ function layout(U: any) {
 export const deckItems = (U: any): any[] => (U.decks || []).flatMap((d: any) => d.slots.flat());
 export const deckTop = (d: any, t: any[]) => d.z + t.reduce((s: number, q: any) => s + q.H, 0);
 export const upX = (q: any, p: any) => (q.rot !== undefined ? (q.rot ? q.W : q.L) : q.L <= p.oa + 2 && q.W <= p.ob + 2 ? q.L : q.W);
-export const laneLimit = (U: any, j: number) => { const all = U.pos.filter((p: any) => p.j === j); return all.length ? Math.min(...all.map((p: any) => p.hmax)) : U.T.top; };
+/** trần của một vị trí: chồng đang đỡ tầng trên thì lấy trần contour thật (hmax khi đó chỉ là đáy tầng trên) */
+export const posMax = (U: any, p: any) => (p.deck ? Math.floor((E.minCeil(U.T, p.x0, p.x1, p.y0, p.y1) - (U.clr || 0)) * 10) / 10 : p.hmax);
+export const laneLimit = (U: any, j: number) => { const all = U.pos.filter((p: any) => p.j === j); return all.length ? Math.min(...all.map((p: any) => posMax(U, p))) : U.T.top; };
 
 function box(x: number, y: number, w: number, h: number, c: string, l: string, hh: string, ns: boolean) {
   const t = onFill(c);
@@ -92,18 +94,19 @@ export function elevSVG(U: any, j: number, col: (h: string) => string, std: numb
     for (let k = 0; k < (p.stdL ?? p.std); k++) { y -= sH; for (let c = 0; c < nAcross; c++) s += `<rect x="${sx0 + c * sw + 1}" y="${y}" width="${sw - 2}" height="${sH}" fill="none" stroke="${MUT}" stroke-width="1.2" stroke-dasharray="5 4"/><text x="${sx0 + c * sw + sw / 2}" y="${y + sH / 2 + 4}" text-anchor="middle" font-size="10" fill="${MUT}">kiện TC</text>`; }
     const used = stackH(p) + p.cartH;
     if ((p.stack.length || p.cart.length) && !p.deck) s += `<text x="${bx + ba / 2}" y="${top - used - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="${INK}" class="mono">${f1(used)}</text>`;
-    if (j === p.j) s += `<text x="${bx + ba / 2}" y="${top + 16}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono">${p.j + 1}-${p.i + 1} · ${p.deck ? "tầng xoay ↻" : "dư " + f1(p.hmax - used)}</text>`;
+    if (j === p.j) s += `<text x="${bx + ba / 2}" y="${top + 16}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono">${p.j + 1}-${p.i + 1} · ${p.deck ? "có tầng trên" : "dư " + f1(p.hmax - used)}</text>`;
   }
-  for (const d of U.decks || []) {
-    const ov = Math.min(y1, d.y0 + d.b) - Math.max(y0, d.y0); if (ov < 2) continue;
-    let pc = ""; const xa = d.x0, xb = d.x0 + d.a * d.slots.length;
-    for (let x = xa; x <= xb + 0.01; x += 2) { const c = E.minCeil(T, Math.min(x, xb), Math.min(x, xb), d.y0, d.y0 + d.b) - U.clr; pc += (x === xa ? "M" : "L") + Math.min(x, xb) + " " + (top - c); }
-    s += `<path d="${pc}" fill="none" stroke="${ACC}" stroke-width="1.1" stroke-dasharray="3 3"/>`;
+  // tầng trên: kiện thuộc dãy này, kiện phía trong vẽ trước, kiện phía trước (gần y=0) vẽ sau; kiện bị che chỉ vẽ viền đứt
+  const up = (U.decks || []).filter((d: any) => d.j === j).sort((a: any, b: any) => b.y0 - a.y0);
+  up.forEach((d: any, di: number) => {
+    const xa = d.x0, xb = d.x0 + d.a * d.slots.length;
+    const hid = up.slice(di + 1).reduce((m: number, e: any) => Math.max(m, Math.min(xb, e.x0 + e.a * e.slots.length) - Math.max(xa, e.x0)), 0) > 0.5 * (xb - xa);
+    // kiện tầng trên đứng ở chỗ trần cao hơn trần thấp nhất của dãy: vẽ thêm trần thật ngay trên nó
+    if (!hid && d.c > E.minCeil(T, xa, xb, y0, y1) - U.clr + 1) s += `<line x1="${xa}" y1="${top - d.c}" x2="${xb}" y2="${top - d.c}" stroke="${ACC}" stroke-width="1.1" stroke-dasharray="3 3"/><text x="${xb + 3}" y="${top - d.c + 3.5}" font-size="9.5" fill="${ACC}" class="mono">${f1(d.c)}</text>`;
     d.slots.forEach((t: any[], k: number) => { let y = top - d.z; const x = d.x0 + k * d.a;
-      for (const q of t) { y -= q.H; s += box(x, y, d.a, q.H, col(q.hb), short(q.hb) + " ↻", f1(q.H), q.ns); }
-      s += `<text x="${x + d.a / 2}" y="${y - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="${INK}" class="mono">${f1(deckTop(d, t))}</text>`; });
-    s += `<text x="${xa - 3}" y="${top - d.c + 3.5}" text-anchor="end" font-size="9.5" fill="${ACC}" class="mono">↻ ${f1(d.c)}</text>`;
-  }
+      for (const q of t) { y -= q.H; s += hid ? `<rect x="${x + 1}" y="${y}" width="${d.a - 2}" height="${q.H}" fill="${col(q.hb)}" fill-opacity=".35" stroke="${col(q.hb)}" stroke-width="1.2" stroke-dasharray="4 3"/>` : box(x, y, d.a, q.H, col(q.hb), short(q.hb), f1(q.H), q.ns); }
+      if (!hid) s += `<text x="${x + d.a / 2}" y="${y - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="${INK}" class="mono">${f1(deckTop(d, t))}</text>`; });
+  });
   // height labels at this lane's real ceiling (highest and lowest point), on the same scale as every other lane
   let hi = 0, lo = 1e9; for (let x = 0; x <= X; x += 2) { const c = E.minCeil(T, x, x, y0, y1); hi = Math.max(hi, c); lo = Math.min(lo, c); }
   const tick = (h: number) => `<line x1="-5" y1="${top - h}" x2="0" y2="${top - h}" stroke="${MUT}"/><text x="-8" y="${top - h + 3.5}" text-anchor="end" font-size="10" fill="${MUT}" class="mono">${f1(h)}</text>`;
@@ -111,17 +114,19 @@ export function elevSVG(U: any, j: number, col: (h: string) => string, std: numb
   s += `<text x="-8" y="${top + 3.5}" text-anchor="end" font-size="10" fill="${MUT}" class="mono">0</text>`;
   return { vb: `-34 -20 ${X + 48} ${top + 46}`, s };
 }
-export function topSVG(U: any, col: (h: string) => string) {
+/** part "low": các chồng từ sàn; "up": kiện tầng trên, trên nền viền các chồng dưới */
+export function topSVG(U: any, col: (h: string) => string, part: "low" | "up" = "low") {
   const T = U.T;
   let s = T.z.map(([a, b, c, d]: number[]) => `<rect x="${a}" y="${c}" width="${b - a}" height="${d - c}" fill="${SIL}" opacity=".35"/>`).join("");
   s += `<rect x="0" y="0" width="${X}" height="${U.Y}" fill="none" stroke="${INK}" stroke-width="1.6"/>`;
-  for (const p of U.pos) {
+  if (part === "up") for (const p of U.pos) if (p.stack.length) s += `<rect x="${p.ox + 1}" y="${p.oy + 1}" width="${p.oa - 2}" height="${p.ob - 2}" fill="${col(p.stack[0].hb)}" fill-opacity=".14" stroke="${MUT}" stroke-width=".8" stroke-dasharray="2 3"/>`;
+  for (const p of part === "up" ? [] : U.pos) {
     const lines: [string, number][] = [];
     for (const c of [...p.cart].reverse()) lines.push(["CTN " + short(c.hb) + (c.fluid ? " " + f2(c.cbm || 0) + " CBM" : " ×" + c.n), 0]);
     for (const q of [...p.stack].reverse()) lines.push([short(q.hb) + " " + f1(q.H), 0]);
     for (const c of p.side || []) lines.push([c.pal ? "+ " + short(c.hb) + " " + f1(c.H) + " cạnh" : "+ CTN " + short(c.hb) + " ×" + c.n + (c.top ? "" : " cạnh"), 0]);
     const skx = p.stack.length ? p.stack[0].sk || 0 : (p.cart[0] && p.cart[0].sk) || 0; if (skx) lines.push(["giá " + skx, 0]);
-    if (p.stack.length || p.cart.length) lines.push(["= " + f1(stackH(p) + p.cartH) + " / " + f1(p.hmax), 1]);
+    if (p.stack.length || p.cart.length) lines.push(["= " + f1(stackH(p) + p.cartH) + " / " + f1(posMax(U, p)), 1]);
     if (p.std) lines.push(["+" + p.std + " kiện TC", 2]);
     const has = p.stack.length; const x = p.ox, y = p.oy, w = p.oa, h = p.ob;
     if (has) s += `<rect x="${x + 1}" y="${y + 1}" width="${w - 2}" height="${h - 2}" fill="${col(p.stack[0].hb)}" rx="2"/>`;
@@ -131,20 +136,21 @@ export function topSVG(U: any, col: (h: string) => string) {
     const yy = y + h / 2 - ((lines.length - 1) * fs * 1.25) / 2 + fs / 3;
     lines.forEach(([t, b], k) => { s += `<text x="${x + w / 2}" y="${yy + k * fs * 1.25}" text-anchor="middle" font-size="${fs}" ${b === 1 ? 'font-weight="700"' : ""} fill="${c}">${esc(t)}</text>`; });
   }
-  for (const d of U.decks || []) d.slots.forEach((t: any[], k: number) => {
+  if (part === "up") for (const d of U.decks || []) d.slots.forEach((t: any[], k: number) => {
     const x = d.x0 + k * d.a, y = d.y0, w = d.a, h = d.b;
-    s += `<rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" fill="${col(t[0].hb)}" fill-opacity=".92" stroke="${CARD}" stroke-width="2" stroke-dasharray="7 3" rx="2"/>`;
+    s += `<rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" fill="${col(t[0].hb)}" rx="2"/>`;
     const fs = Math.max(7.5, Math.min(10, w / 10));
-    const ls = ["↻ tầng xoay", ...t.map((q: any) => short(q.hb) + " " + f1(q.H)), "= " + f1(deckTop(d, t)) + " / " + f1(d.c)];
+    const ls = [...t.map((q: any) => short(q.hb) + " " + f1(q.H)), `${f1(w)}×${f1(h)}`, "= " + f1(deckTop(d, t)) + " / " + f1(d.c)];
     const yy = y + h / 2 - ((ls.length - 1) * fs * 1.25) / 2 + fs / 3;
     const tc = onFill(col(t[0].hb));
     ls.forEach((l, i) => { s += `<text x="${x + w / 2}" y="${yy + i * fs * 1.25}" text-anchor="middle" font-size="${fs}" ${i === ls.length - 1 ? 'font-weight="700"' : ""} fill="${tc}">${esc(l)}</text>`; });
   });
+  if (part === "up") for (const b of U.stdBox || []) s += `<rect x="${b.x0 + 1.5}" y="${b.y0 + 1.5}" width="${b.a - 3}" height="${b.b - 3}" fill="${GOOD}" fill-opacity=".08" stroke="${GOOD}" stroke-width="1.4" stroke-dasharray="5 3"/><text x="${b.x0 + b.a / 2}" y="${b.y0 + b.b / 2 + 4}" text-anchor="middle" font-size="10" font-weight="600" fill="${GOOD}">+1 kiện TC</text>`;
   // empty floor regions (from the floor up): dashed green, with D×R×C
-  for (const f of freeBoxes(U).filter((f) => f.floor)) {
+  for (const f of part === "up" ? [] : freeBoxes(U).filter((f) => f.floor)) {
     s += `<rect x="${f.x0 + 1.5}" y="${f.y0 + 1.5}" width="${f.w - 3}" height="${f.d - 3}" fill="${GOOD}" fill-opacity=".08" stroke="${GOOD}" stroke-width="1.4" stroke-dasharray="5 3"/>`;
     const fs = Math.max(7.5, Math.min(10, f.w / 8, f.d / 3));
-    s += `<text x="${f.x0 + f.w / 2}" y="${f.y0 + f.d / 2 + fs / 3}" text-anchor="middle" font-size="${fs}" font-weight="600" fill="${GOOD}" class="mono">${f1(f.w)}×${f1(f.d)}×${f1(f.h)}</text>`;
+    if (f.w >= 40) s += `<text x="${f.x0 + f.w / 2}" y="${f.y0 + f.d / 2 + fs / 3}" text-anchor="middle" font-size="${fs}" font-weight="600" fill="${GOOD}" class="mono">${f1(f.w)}×${f1(f.d)}×${f1(f.h)}</text>`;
   }
   for (let j = 0; j < U.rows.length; j++) { const cy = (U.rows[j].y0 + U.rows[j].y1) / 2; s += `<text x="-8" y="${cy}" text-anchor="middle" font-size="10" fill="${MUT}" transform="rotate(-90 -8 ${cy})">Dãy ${j + 1}</text>`; }
   s += `<text x="${X / 2}" y="${U.Y + 14}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono">318</text><text x="${X + 9}" y="${U.Y / 2}" text-anchor="middle" font-size="10" fill="${MUT}" class="mono" transform="rotate(90 ${X + 9} ${U.Y / 2})">${U.Y}</text>`;
@@ -177,9 +183,9 @@ export function planText(r: any) {
       const sk1 = p.stack.length ? p.stack[0].sk || 0 : 0;
       const parts = (sk1 ? [`giá ${sk1}`] : []).concat(p.stack.map((q: any) => `${q.hb} ${f1(q.H)}`)).concat(p.cart.map((c: any) => (c.fluid ? `CTN ${c.hb} ${f2(c.cbm || 0)} CBM` : `CTN ${c.hb} x${c.n}`)));
       const sd = (p.side || []).map((c: any) => (c.pal ? `${c.hb} ${c.L}×${c.W}×${f1(c.H)} đặt cạnh` : `CTN ${c.hb} x${c.n} ${c.top ? "trên đầu chồng" : "đặt cạnh"} (${c.L}×${c.W}×${c.H})`));
-      L.push(`  ${p.j + 1}-${p.i + 1}: ${parts.length ? parts.join(" + ") + " = " + f1(stackH(p) + p.cartH) : "trống"} / ${f1(p.hmax)}${p.std ? ` (+${p.std} TC)` : ""}${sd.length ? "; " + sd.join(", ") : ""}`);
+      L.push(`  ${p.j + 1}-${p.i + 1}: ${parts.length ? parts.join(" + ") + " = " + f1(stackH(p) + p.cartH) : "trống"} / ${f1(posMax(U, p))}${p.std ? ` (+${p.std} TC)` : ""}${sd.length ? "; " + sd.join(", ") : ""}`);
     }
-    for (const d of U.decks || []) L.push(`  Dãy ${d.j + 1} tầng xoay (đặt ngang ${d.a}×${d.b}, cách mép ${f1(d.y0)} cm): ${d.slots.map((t: any[]) => t.map((q: any) => `${q.hb} ${f1(q.H)}`).join(" + ") + " = " + f1(deckTop(d, t))).join(" | ")} / ${f1(d.c)}`);
+    for (const d of U.decks || []) L.push(`  Dãy ${d.j + 1} tầng trên (đặt ${d.a}×${d.b} ở độ cao ${f1(d.z)}, cách mép trái ${f1(d.x0)}, cách cạnh trước ${f1(d.y0)} cm): ${d.slots.map((t: any[]) => t.map((q: any) => `${q.hb} ${f1(q.H)}`).join(" + ") + " = " + f1(deckTop(d, t))).join(" | ")} / ${f1(d.c)}`);
   }
   return L.join("\n");
 }
@@ -234,11 +240,12 @@ export function freeBoxes(U: any, minSide = 15, minCbm = 0.02): FreeBox[] {
         for (let j0 = 0; j0 < ny; j0++) { let b = 0, c = 1e9;
           for (let j1 = j0; j1 < ny; j1++) { if (cmx[j1] > b) b = cmx[j1]; if (cmn[j1] < c) c = cmn[j1]; const h = c - b; if (h < minSide) break;
             const d = gy[j1 + 1] - gy[j0]; if (d < minSide) continue; const v = w * d * h;
-            if (!best || v > best.v) best = { v, i0, i1, j0, j1, b, c }; } } } }
+            // ưu tiên khối dùng được: lớp mỏng dưới 80 cm bị giảm điểm, kẻo một lớp mỏng rộng che mất chỗ trống đủ đặt cả kiện
+            const sc = v * Math.min(1, h / 80); if (!best || sc > best.sc) best = { sc, v, i0, i1, j0, j1, b, c }; } } } }
     if (!best || best.v / 1e6 < minCbm) break;
     const { i0, i1, j0, j1, b, c } = best;
     out.push({ x0: gx[i0], y0: gy[j0], w: r(gx[i1 + 1] - gx[i0]), d: r(gy[j1 + 1] - gy[j0]), z: r(b), h: r(c - b), cbm: best.v / 1e6, floor: b < 1 });
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) top[i][j] = Math.max(top[i][j], c);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { if (b - top[i][j] >= minSide) cap[i][j] = Math.min(cap[i][j], b); else top[i][j] = Math.max(top[i][j], c); }
   }
   return out;
 }
